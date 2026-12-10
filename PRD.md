@@ -73,3 +73,7 @@ Allievo autenticato con crediti: prenotazione entro 15 secondi come target da mi
 
 ## 7. Decisioni aperte
 Nome, foto, qualifiche, tariffe, sedi/campi e responsabilità di prenotazione campo; durata e stagionalità; preavviso disdette, scadenza crediti, rimborsi, no-show; condizioni abbonamenti e gift card; fiscalità e autorizzazioni del circolo; modalità Google Calendar; SMS; contatti, privacy, minori e retention. Tutte le tariffe demo sono fittizie. Non pubblicare né incassare prima di validazione.
+
+## Sprint 02.1 · Revisione commerciale demo
+
+Il wallet a valore nominale sostituisce le ore residue nel prototipo. Le formule possono erogare crediti decimali, con bonus e scadenza. La lezione ordinaria accetta wallet o pagamento diretto. Palla Break richiede il pagamento diretto senza cumulo. Pacchetti, promozioni, offerte private, gift card e omaggi confluiscono in Cassa. L'area allievo mostra saldo, acquisti e movimenti. La gestione di lezione comprende motivazione, storico, assenze, completamento e scelta di rimborso. L'area insegnante comprende Home, Calendario, Lezioni, Coach e Cassa. Le condizioni di cancellazione dell'allievo restano da validare. I dettagli sono in [BUSINESS_RULES.md](BUSINESS_RULES.md).

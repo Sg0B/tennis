@@ -30,3 +30,7 @@ Connect deterministic assistant to real authorized data; test all branches and l
 
 ## Definition of done
 Typecheck, lint, tests and build pass; no secrets; accessible UI; documented changes; acceptance criteria verified; known issues disclosed. Version and commit each increment. No claim of deployment without verification.
+
+## Sprint 02.1 · UX, Wallet e gestione commerciale
+
+Prototipo locale di navigazione persistente, calendario visuale, gestione lezione, wallet, pacchetti e promozioni configurabili, Palla Break, rimborsi alternativi, Cassa e Coach dimostrativo. L'integrazione reale resta negli sprint backend e commerciali successivi. La verifica su Safari iOS fisico rimane parte del collaudo di staging.

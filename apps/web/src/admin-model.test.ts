@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cancelForWeather, hideOccurrence, saveCalendar } from './admin-model'
+import { hideOccurrence, saveCalendar } from './admin-model'
+import { records, updateLesson } from './lessons'
 import { adminState, balance, initialDemo, initialSlot, publishedSlots, reserve } from './demo'
 
 test('weekly openings are bookable and removing one occurrence preserves the series', () => {
@@ -25,10 +26,11 @@ test('weather cancellation returns credits once and blocks the abandoned slot', 
   const slot = '2026-12-12T11:30'
   const booked = reserve(initialDemo(), slot, 'giulia', 'credits')
   assert.ok('demo' in booked)
-  assert.equal(balance(booked.demo), 120)
-  const cancelled = cancelForWeather(booked.demo, [slot])
-  assert.equal(balance(cancelled), 180)
-  assert.deepEqual(cancelForWeather(cancelled, [slot]), cancelled)
+  assert.equal(balance(booked.demo), 6000)
+  const id = records(booked.demo).find((lesson) => lesson.slot === slot)!.id
+  const cancelled = updateLesson(booked.demo, id, 'weather', 'Prova demo')
+  assert.equal(balance(cancelled), 9000)
+  assert.throws(() => updateLesson(cancelled, id, 'weather', 'Prova demo'))
   assert.ok('error' in reserve(cancelled, slot, 'marco', 'credits'))
 })
 

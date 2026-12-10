@@ -52,3 +52,7 @@ Per collaudare il service worker usa la build con `npm run preview`. La shell è
 ## Sprint 02 · Area insegnante demo
 
 Apri `/admin` per provare agenda, formule, profili e maltempo. Le modifiche si riflettono nell’area allievo dello stesso browser. Vedi [la guida dello Sprint 02](docs/sprint-02.md) per i limiti e i passaggi di build statica.
+
+## Sprint 02.1 · Wallet e gestione commerciale
+
+Apri `/admin` per l'area insegnante e `/crediti` per il wallet allievo. Vedi [BUSINESS_RULES.md](BUSINESS_RULES.md) per il comportamento demo. Per il test con motore WebKit e profilo iPhone, installa le dipendenze WebKit di Playwright e avvia `TENNIS_WEBKIT=1 npm run test:browser` con la preview in esecuzione.

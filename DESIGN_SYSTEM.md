@@ -38,3 +38,9 @@ Pallina che rimbalza per attese brevi; segnapunti per attese più lunghe: 0–15
 
 ## Layout
 Mobile-first 320–430px, test anche tablet e desktop; contenuto centrato e layout desktop adattato, non semplice telefono ingrandito. Contrasto, zoom 200%, tastiera, screen reader, safe areas. Le schermate approvate mostrano dati dimostrativi: correggere eventuali incongruenze (slot già prenotato non disponibile).
+
+## Sprint 02.1 · Dock, calendario e wallet
+
+Il dock allievo resta visibile in ogni percorso interno, compresi acquisto, conferma e rimborso. Il dock insegnante presenta Home, Calendario, Lezioni, Coach e Cassa, con etichetta e indicatore attivo. Le sottosezioni di Cassa scorrono orizzontalmente. Il contenuto riserva spazio per dock fisso, safe area e viewport dinamica. Date e orari mantengono larghezza contenuta e testo da 16 px nei campi.
+
+Il calendario usa una timeline giornaliera, una griglia settimanale con intestazioni e colonna oraria fisse, e un riepilogo mensile selezionabile. Disponibilità, lezioni, corsi e Palla Break hanno sia colore sia etichetta. Palla Break usa lime, prezzo iniziale barrato e indicazione di pagamento diretto. La home allievo usa il saldo nominale e il numero indicativo di lezioni come gerarchia primaria della carta wallet.

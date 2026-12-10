@@ -35,13 +35,3 @@ export function hideOccurrence(demo: Demo, id: string) {
   const hidden = slots.some((slot) => slot.id === id) ? [...new Set([...admin.hidden, id])] : admin.hidden
   return { ...demo, admin: { ...admin, calendar, hidden } }
 }
-
-export function cancelForWeather(demo: Demo, selected: readonly string[]) {
-  const cancelled = demo.bookings.filter(({ slot }) => selected.includes(slot))
-  const admin = adminState(demo)
-  return {
-    ...demo,
-    bookings: demo.bookings.filter(({ slot }) => !selected.includes(slot)),
-    admin: { ...admin, weather: [...admin.weather, ...cancelled] },
-  }
-}

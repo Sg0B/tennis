@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import '@fontsource/barlow-condensed/latin-900.css'
 import '@fontsource/barlow-condensed/latin-900-italic.css'
 import '@fontsource/manrope/latin-400.css'
 import '@fontsource/manrope/latin-500.css'
 import '@fontsource/manrope/latin-700.css'
 import '@fontsource/manrope/latin-800.css'
+import { business, creditsLabel, quote } from './business'
+import { records } from './lessons'
+import { PackageCheckout, RefundChoice, StudentGift, WalletCatalog, WalletMoves } from './student-commerce'
 import { Admin } from './admin'
 import { CourtPrint, Icon, type SymbolName } from './art'
-import { adminState, balance, bookingDays, breakSlot, capacity, dateLabel, days, demoStudents, downloadCalendar, duration, euro, initialDemo, overlaps, publishedSlots, readDemo, reserve, slotFromId, updateDemo, venue, type Demo, type Student } from './demo'
+import { adminState, balance, bookingDays, dateLabel, days, demoStudents, downloadCalendar, duration, euro, initialDemo, lessonQuote, overlaps, publishedSlots, readDemo, reserve, slotFromId, updateDemo, venue, type Demo, type Student } from './demo'
 import './styles.css'
 
 const genericError = 'Non siamo riusciti a completare l’operazione. Riprova.'
@@ -72,23 +75,31 @@ function PublicHome({ demo }: { demo: Demo }) {
 const nav = [
   { to: '/allievo', icon: 'home', label: 'Home' },
   { to: '/prenota', icon: 'calendar', label: 'Prenota' },
-  { to: '/crediti', icon: 'balls', label: 'Crediti' },
+  { to: '/crediti', icon: 'balls', label: 'Wallet' },
   { to: '/score', icon: 'score', label: 'Il tuo score' },
   { to: '/a-bordo-campo', icon: 'chat', label: 'A bordo campo' },
 ] as const
 
 function BottomNav() {
+  const { pathname } = useLocation()
+  const section = pathname.split('/')[1]
+  const current = ['acquista', 'invito', 'movimenti', 'gift-card'].includes(section) ? '/crediti'
+    : ['conferma', 'lista-attesa'].includes(section) ? '/prenota'
+    : section === 'lezione' ? '/score'
+    : ['famiglia', 'notifiche'].includes(section) ? '/allievo'
+    : pathname
   return <nav className="bottom" aria-label="Area allievo">
-    {nav.map(({ to, icon, label }) => <NavLink key={to} to={to}><Icon name={icon}/><span>{label}</span></NavLink>)}
+    {nav.map(({ to, icon, label }) => <Link key={to} to={to} className={to === current ? 'active' : undefined}
+      aria-current={to === current ? 'page' : undefined}><Icon name={icon}/><span>{label}</span></Link>)}
   </nav>
 }
 
 function CreditCard({ demo }: { demo: Demo }) {
-  const hours = balance(demo) / 60
+  const units = balance(demo)
   return <Link className="credit-card" to="/crediti">
-    <div><span className="eyebrow">Il tuo pacchetto</span><strong className="digits">{hours} / {capacity / 60}</strong><span>Ore disponibili</span></div>
-    <div className="credit-balls" aria-hidden="true">{Array.from({ length: 5 }, (_, index) =>
-      index < hours ? <Icon key={index} name="ball"/> : <span className="empty-ball" key={index}/>)}</div>
+    <div><span className="eyebrow">Il tuo wallet</span><strong className="digits">{creditsLabel(units)} crediti</strong>
+      <span>Equivalenti a {creditsLabel(Math.floor(units * 100 / adminState(demo).lesson))} lezioni ordinarie</span></div>
+    <Icon name="balls" className="wallet-icon"/>
   </Link>
 }
 
@@ -97,8 +108,9 @@ function StudentHome({ demo }: { demo: Demo }) {
   const slot = next ? slotFromId(next.slot) : undefined
   const day = bookingDays(demo).find(({ date }) => date === slot?.date)
   const name = demoStudents(demo)[0].name
-  const promoFree = publishedSlots(demo).some(({ id }) => id === breakSlot.id)
-    && !demo.bookings.some(({ slot }) => overlaps(slot, breakSlot.id))
+  const promo = publishedSlots(demo).find(({ id }) => lessonQuote(demo, id).discount !== undefined
+    && !demo.bookings.some(({ slot }) => overlaps(slot, id)))
+  const offer = promo && lessonQuote(demo, promo.id)
   return <>
     <header className="top student-top">
       <Link to="/" aria-label="Sito pubblico"><Logo/></Link>
@@ -118,12 +130,11 @@ function StudentHome({ demo }: { demo: Demo }) {
         </Link> : <section className="panel"><h2>Nessuna lezione in programma.</h2><p>Prenota la prossima.</p></section>}
         <Action to="/prenota" icon="racket" variant="lime">Prenota una lezione</Action>
         <CreditCard demo={demo}/>
-        {promoFree && <Link className="break-card" to={'/prenota?slot=' + encodeURIComponent(breakSlot.id)}>
-          <div><h2>Palla break.</h2><p>Domani si è liberato un posto!<br/>Ore {breakSlot.time} · {duration} min</p></div><Icon name="arrow"/><Icon name="ball" className="break-ball"/>
+        {promo && offer && <Link className="break-card" to={'/prenota?slot=' + encodeURIComponent(promo.id)}>
+          <div><h2>Palla Break.</h2><p>{dateLabel(promo.date)} · {promo.time}<br/><del>{euro(offer.ordinary)}</del> <strong>{euro(offer.price)}</strong> · Pagamento diretto</p></div><Icon name="arrow"/><Icon name="ball" className="break-ball"/>
         </Link>}
       </div>
     </main>
-    <BottomNav/>
   </>
 }
 
@@ -157,7 +168,6 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
   const dates = bookingDays(demo)
   const slots = publishedSlots(demo)
   const students = demoStudents(demo)
-  const price = adminState(demo).lesson
   const navigate = useNavigate()
   const day = dates.find(({ date }) => date === query.get('giorno'))
     ?? dates.find(({ date }) => date === slots.find(({ id }) => id === query.get('slot'))?.date)
@@ -170,7 +180,17 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const processing = useRef(false)
-  const method = balance(demo) >= duration ? 'credits' : 'payment'
+  const [preferred, setPreferred] = useState<'credits' | 'payment'>('credits')
+  const [coupon, setCoupon] = useState('')
+  const offer = lessonQuote(demo, selected?.id ?? '')
+  const promo = offer.discount !== undefined
+  const canUseWallet = !promo && balance(demo) >= offer.ordinary
+  const method = canUseWallet ? preferred : 'payment'
+  const code = method === 'payment' && !promo ? coupon : ''
+  let price = offer.price
+  let codeIssue = ''
+  try { price = quote(business(demo), price, 'lesson', student, code).total }
+  catch (reason) { codeIssue = (reason as Error).message }
   const daySlots = slots.filter(({ date }) => date === day.date)
   const available = daySlots.some(({ id }) => !demo.bookings.some(({ slot }) => overlaps(slot, id)))
 
@@ -181,14 +201,14 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (processing.current || !selected || !valid || !online || !navigator.onLine) return
+    if (processing.current || !selected || !valid || !online || !navigator.onLine || codeIssue) return
     processing.current = true
     setPending(true)
     setError('')
     try {
       const next = await updateDemo((current) => {
         if (!navigator.onLine) throw new Error(offlineMessage)
-        const result = reserve(current, selected.id, student, method, price)
+        const result = reserve(current, selected.id, student, method, price, code)
         if ('error' in result) throw new Error(result.error)
         return result.demo
       })
@@ -224,13 +244,23 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
           const checked = !busy && selected?.id === slot.id
           return <label key={slot.id} className={checked ? 'selected' : ''}>
             <input type="radio" name="orario" checked={checked} disabled={busy} onChange={() => pick(day.date, slot.id)}/>
-            <span><strong>{slot.time}</strong> · {busy ? 'Occupato' : duration + ' min'}</span><span className="radio-mark" aria-hidden="true">{checked ? '✓' : ''}</span>
+            <span><strong>{slot.time}</strong> · {busy ? 'Occupato' : duration + ' min'}{!busy && lessonQuote(demo, slot.id).discount !== undefined &&
+              <span className="promo-tag">Palla Break · {euro(lessonQuote(demo, slot.id).price)}</span>}</span><span className="radio-mark" aria-hidden="true">{checked ? '✓' : ''}</span>
           </label>
         })}</div> : <p className="notice">Nessun orario disponibile per questo giorno.</p>}
         {!available && <Action to={'/lista-attesa?giorno=' + day.date} variant="outline" icon="wait">Iscriviti alla lista d’attesa</Action>}
       </fieldset>
       <div className="booking-summary">
-        <p><Icon name={method === 'credits' ? 'ball' : 'pay'}/>{method === 'credits' ? `Utilizzerai 1 delle tue ${balance(demo) / 60} ore residue.` : `Totale demo ${euro(price)}. Nessun addebito reale.`}</p>
+        {selected && <>
+          {promo ? <p className="promo-tag"><strong>Palla Break</strong> <del>{euro(offer.ordinary)}</del> {euro(price)} · Solo pagamento diretto, senza codici.</p>
+            : <fieldset><legend>Come vuoi pagare?</legend>
+              <label className="option"><input type="radio" name="payment" checked={method === 'credits'} disabled={!canUseWallet} onChange={() => setPreferred('credits')}/>Wallet · {creditsLabel(offer.ordinary)} crediti</label>
+              <label className="option"><input type="radio" name="payment" checked={method === 'payment'} onChange={() => setPreferred('payment')}/>Pagamento diretto · {euro(price)}</label>
+            </fieldset>}
+          {method === 'payment' && !promo && <label className="booking-code">Codice promozionale (facoltativo)<input value={coupon} onChange={(event) => setCoupon(event.target.value)} maxLength={100}/></label>}
+          {codeIssue && <p role="status">{codeIssue}</p>}
+          <p>{method === 'credits' ? `Saldo dopo la prenotazione: ${creditsLabel(balance(demo) - offer.ordinary)} crediti.` : 'Pagamento simulato.'}</p>
+        </>}
         <button className="text-button" type="button" aria-expanded={showFamily} aria-controls="booking-family" onClick={() => setShowFamily(!showFamily)}>
           Allievo: {students.find(({ id }) => id === student)?.name} · Cambia
         </button>
@@ -241,7 +271,7 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
       </div>
       {!online && <p className="notice" role="status">{offlineMessage}</p>}
       {(error || selectionError) && <p className="notice" role="alert">{error || 'Slot non più disponibile. Scegli un altro orario.'}</p>}
-      <button className="action confirm" type="submit" disabled={!valid || pending || !online}>
+      <button className="action confirm" type="submit" disabled={!valid || pending || !online || !!codeIssue}>
         {pending && <BookingLoader/>}
         <span role={pending ? 'status' : undefined}>{pending ? 'Conferma in corso…' : method === 'credits' ? 'Conferma prenotazione' : 'Simula pagamento e prenota'}</span><Icon name="arrow"/>
       </button>
@@ -249,36 +279,42 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
   </main>
 }
 
-function LessonPage({ demo, confirmation = false }: { demo: Demo; confirmation?: boolean }) {
+function LessonPage({ demo, setDemo, confirmation = false }: { demo: Demo; setDemo: (value: Demo) => void; confirmation?: boolean }) {
   const { id } = useParams()
-  const booking = demo.bookings.find(({ slot }) => slot === id)
-  const cancelled = adminState(demo).weather.find(({ slot }) => slot === id)
-  const slot = id && (booking || cancelled) ? slotFromId(id) : undefined
-  if (cancelled && slot) return <Page title="Rain delay." icon="rain">
-    <p>La lezione di {dateLabel(slot.date)} alle {slot.time} è stata annullata per maltempo.</p>
-    {cancelled.credits > 0 && <p>Le ore sono state restituite al portafoglio famiglia.</p>}
-    <Action to="/prenota">Vedi gli orari disponibili</Action>
-  </Page>
-  if (!booking || !slot) return <Page title="Lezione non disponibile"><Action to="/prenota">Vedi gli orari</Action></Page>
-  return <Page title={confirmation ? 'Game, Set, Match!' : 'Dettagli appuntamento'} icon={confirmation ? 'check' : 'court'}>
-    {confirmation && <p>La tua lezione è confermata.</p>}
+  const lessons = records(demo)
+  const lesson = lessons.find((item) => item.id === id) ?? lessons.find((item) => item.slot === id && item.status === 'booked')
+    ?? [...lessons].reverse().find((item) => item.slot === id)
+  if (!lesson) return <Page title="Lezione non disponibile"><Action to="/prenota">Vedi gli orari</Action></Page>
+  const slot = slotFromId(lesson.slot)
+  const cancelled = lesson.status === 'cancelled'
+  const weather = lesson.history.some(({ action }) => action === 'weather') || adminState(demo).weather.some((item) => item.slot === slot.id)
+  return <Page title={cancelled ? weather ? 'Rain delay.' : 'Lezione annullata' : confirmation ? 'Game, Set, Match!' : 'Dettagli appuntamento'} icon={confirmation && !cancelled ? 'check' : 'court'}>
+    {confirmation && lesson.status === 'booked' && <p>La tua lezione è confermata.</p>}
     <section className="panel lesson-panel">
       <h2>{dateLabel(slot.date)}</h2><strong className="digits">{slot.time}</strong>
-      <p>{venue} · {duration} min<br/>{demoStudents(demo).find(({ id }) => id === booking.student)?.name} · Lezione demo</p>
-      <button className="action outline" onClick={() => downloadCalendar(slot)}><Icon name="calendar"/><span>Aggiungi al calendario</span></button>
+      <p>{venue} · Campo coperto · {duration} min<br/>{demoStudents(demo).find(({ id }) => id === lesson.student)?.name} · Lezione demo</p>
+      {lesson.notes && <p>{lesson.notes}</p>}
+      {lesson.refund === 'wallet' && <p>Crediti restituiti al wallet della famiglia.</p>}
+      {lesson.refund === 'money' && <p>Rimborso simulato sul metodo originale: {euro(lesson.paid)}.</p>}
+      {lesson.status === 'booked' && <button className="action outline" onClick={() => downloadCalendar(slot)}><Icon name="calendar"/><span>Aggiungi al calendario</span></button>}
     </section>
+    {lesson.refund === 'pending' && <RefundChoice demo={demo} setDemo={setDemo} lesson={lesson}/>}
     <Action to="/allievo" variant="lime">Torna alla home</Action>
   </Page>
 }
 
 function Credits({ demo }: { demo: Demo }) {
-  const admin = adminState(demo)
-  return <Page title="Crediti e formule" icon="tube">
+  return <Page title="Il tuo wallet" icon="tube">
     <p>Portafoglio condiviso della famiglia demo.</p>
-    <section className="panel"><h2>Il tuo pacchetto</h2><strong className="digits">{balance(demo) / 60} / 5</strong><p>Ore disponibili</p></section>
-    <section className="panel"><h2>Lezione singola</h2><p>60 min · {euro(admin.lesson)} · Tariffa demo</p><Action to="/prenota">Vedi gli orari</Action></section>
-    {admin.packVisible && <section className="panel"><h2>Pacchetto da 5 ore</h2><p>{euro(admin.pack)} · Formula dimostrativa. Gli acquisti di pacchetti saranno disponibili in una fase successiva.</p></section>}
-    {admin.giftVisible && <Action to="/gift-card" icon="gift" variant="outline">Scopri le gift card</Action>}
+    <WalletCatalog demo={demo}/>
+    <Action to="/gift-card" icon="gift" variant="outline">{adminState(demo).giftVisible ? 'Scopri le gift card' : 'Riscatta una gift card'}</Action>
+  </Page>
+}
+
+function PurchasePage({ demo, setDemo, invited = false }: { demo: Demo; setDemo: (value: Demo) => void; invited?: boolean }) {
+  const { id = '' } = useParams()
+  return <Page title={invited ? 'Offerta privata' : 'Acquista crediti'} back="/crediti" icon="balls">
+    <PackageCheckout key={id} demo={demo} setDemo={setDemo} id={id} invited={invited}/>
   </Page>
 }
 
@@ -286,14 +322,18 @@ const history = [
   { date: '2026-12-05', time: '10:00' }, { date: '2026-11-28', time: '10:00' },
 ]
 function Score({ demo }: { demo: Demo }) {
+  const lessons = records(demo).filter(({ status }) => status !== 'booked')
+  const played = history.length + lessons.filter(({ status }) => status === 'completed').length
   return <Page title="Il tuo score." icon="board">
-    <div className="scoreboard"><div><strong>{history.length}</strong>Lezioni svolte</div><div><strong>{history.length}</strong>Ore in campo</div></div>
+    <div className="scoreboard"><div><strong>{played}</strong>Lezioni svolte</div><div><strong>{played}</strong>Ore in campo</div></div>
     <section className="panel"><h2>In programma</h2>
       {demo.bookings.length ? <ul className="lesson-list">{[...demo.bookings].sort((a, b) => a.slot.localeCompare(b.slot)).map(({ slot, student }) =>
         <li key={slot}><Link to={'/lezione/' + slot}>{dateLabel(slot.slice(0, 10))} · {slot.slice(11)} · {demoStudents(demo).find(({ id }) => id === student)?.name}</Link></li>)}</ul> : <p>Nessuna lezione in programma.</p>}
     </section>
-    {adminState(demo).weather.length > 0 && <section className="panel"><h2>Annullate per maltempo</h2><ul className="lesson-list">
-      {adminState(demo).weather.map(({ slot }) => <li key={slot}><Link to={'/lezione/' + slot}>{dateLabel(slot.slice(0, 10))} · {slot.slice(11)} · Rain delay</Link></li>)}
+    {lessons.length > 0 && <section className="panel"><h2>Lezioni registrate</h2><ul className="lesson-list">
+      {lessons.map(({ id, slot, status, refund }) => <li key={id}><Link to={'/lezione/' + encodeURIComponent(id)}>
+        {dateLabel(slot.slice(0, 10))} · {slot.slice(11)} · {status === 'completed' ? 'Completata' : status === 'absent' ? 'Assenza' : 'Annullata'}{refund === 'pending' && ' · Scegli il rimborso'}
+      </Link></li>)}
     </ul></section>}
     <section className="panel"><h2>Storico</h2><ul className="lesson-list">{history.map(({ date, time }) => <li key={date}>{dateLabel(date)} · {time} · 60 min</li>)}</ul></section>
   </Page>
@@ -313,7 +353,7 @@ function Assistant({ demo }: { demo: Demo }) {
     { label: 'Vorrei giocare nel weekend', to: weekend ? '/prenota?slot=' + weekend.id : '/lista-attesa' },
     { label: 'Vorrei ripetere l’ultima lezione', to: '/prenota?giorno=' + days[1].date, info: 'L’ultima lezione di Marco era sabato alle 10:00. Scegli un orario disponibile per la prossima.' },
     { label: 'Devo spostare o annullare una lezione', to: next ? '/lezione/' + next.slot : '/score', info: 'Apri i dettagli della lezione. Per modifiche o disdette, contatta direttamente l’insegnante.' },
-    { label: 'Quante ore mi rimangono?', to: '/crediti', info: `Ore disponibili nel portafoglio famiglia: ${balance(demo) / 60}.` },
+    { label: 'Quanti crediti mi rimangono?', to: '/crediti', info: `Crediti disponibili nel wallet famiglia: ${creditsLabel(balance(demo))}.` },
     { label: 'Vorrei acquistare un pacchetto', to: '/crediti' },
     { label: 'Cosa succede se piove?', to: '/maltempo' },
     { label: 'Ho bisogno di altro', to: '/contatti', info: 'Per richieste particolari, contatta direttamente la tua insegnante.' },
@@ -344,7 +384,7 @@ function Family({ demo, setDemo }: { demo: Demo; setDemo: (value: Demo) => void 
     }
   }
   return <Page title="Profilo e famiglia" icon="family">
-    <section className="panel"><h2>Famiglia demo</h2><ul className="lesson-list">{demoStudents(demo).map(({ id, name }) => <li key={id}>{name} · {id === 'marco' ? 'Titolare' : 'Familiare'}</li>)}</ul><p>Le ore sono condivise. Scegli per chi prenoti nella schermata di prenotazione.</p></section>
+    <section className="panel"><h2>Famiglia demo</h2><ul className="lesson-list">{demoStudents(demo).map(({ id, name }) => <li key={id}>{name} · {id === 'marco' ? 'Titolare' : 'Familiare'}</li>)}</ul><p>I crediti sono condivisi. Scegli per chi prenoti nella schermata di prenotazione.</p></section>
     {ask ? <section className="panel"><h2>Ripristinare la demo?</h2><p>Prenotazioni, iscrizioni e impostazioni amministrative verranno ripristinate ai valori iniziali.</p>
       <button className="action" onClick={reset}><span>Conferma reset demo</span></button>
       <button className="text-button" onClick={() => setAsk(false)}>Annulla</button></section>
@@ -386,14 +426,15 @@ function Waitlist({ demo, setDemo, online }: { demo: Demo; setDemo: (value: Demo
   </Page>
 }
 
-function Gift({ demo }: { demo: Demo }) {
-  const admin = adminState(demo)
-  if (!admin.giftVisible) return <Page title="Gift card non disponibile" back="/"><Action to="/">Torna al sito</Action></Page>
-  return <Page title="Regala un’ora in campo." icon="gift" back="/">
-    <p>Un’esperienza da vivere, un nuovo sport da scoprire.</p>
-    <section className="panel"><h2>Gift card · 1 ora</h2><p>{euro(admin.gift)} · Valore dimostrativo</p><p>In questa anteprima puoi vedere la formula regalo. Acquisto e riscatto saranno disponibili in una fase successiva.</p></section>
-    <Action to="/">Torna al sito</Action>
+function Gift({ demo, setDemo }: { demo: Demo; setDemo: (value: Demo) => void }) {
+  return <Page title="Regala un’ora in campo." icon="gift" back="/crediti">
+    <p>Una gift card accredita al beneficiario il valore nominale di una lezione ordinaria.</p>
+    <StudentGift demo={demo} setDemo={setDemo}/>
   </Page>
+}
+
+function StudentLayout() {
+  return <div className="has-bottom"><Outlet/><BottomNav/></div>
 }
 
 function App() {
@@ -421,32 +462,37 @@ function App() {
     title?.setAttribute('tabindex', '-1')
     title?.focus({ preventScroll: true })
   }, [pathname])
-  const supplementalNav = ['/crediti', '/score', '/a-bordo-campo', '/famiglia', '/notifiche'].includes(pathname)
-  return <div className={`shell ${pathname === '/' ? 'public-shell' : ''} ${supplementalNav ? 'has-bottom' : ''}`}>
+  return <div className={`shell ${pathname === '/' ? 'public-shell' : ''}`}>
     <a className="skip" href="#contenuto">Vai al contenuto</a>
     <Routes>
       <Route path="/" element={<PublicHome demo={demo}/>}/>
-      <Route path="/admin" element={<Admin demo={demo} setDemo={setDemo}/>}/>
+      <Route path="/admin/*" element={<Admin demo={demo} setDemo={setDemo}/>}/>
+      <Route element={<StudentLayout/>}>
       <Route path="/allievo" element={<StudentHome demo={demo}/>}/>
       <Route path="/prenota" element={<BookingPage demo={demo} setDemo={setDemo} online={online}/>}/>
-      <Route path="/lezione/:id" element={<LessonPage demo={demo}/>}/>
-      <Route path="/conferma/:id" element={<LessonPage demo={demo} confirmation/>}/>
+      <Route path="/lezione/:id" element={<LessonPage demo={demo} setDemo={setDemo}/>}/>
+      <Route path="/conferma/:id" element={<LessonPage demo={demo} setDemo={setDemo} confirmation/>}/>
       <Route path="/crediti" element={<Credits demo={demo}/>}/>
       <Route path="/score" element={<Score demo={demo}/>}/>
       <Route path="/a-bordo-campo" element={<Assistant demo={demo}/>}/>
       <Route path="/famiglia" element={<Family demo={demo} setDemo={setDemo}/>}/>
-      <Route path="/gift-card" element={<Gift demo={demo}/>}/>
+      <Route path="/gift-card" element={<Gift demo={demo} setDemo={setDemo}/>}/>
       <Route path="/lista-attesa" element={<Waitlist demo={demo} setDemo={setDemo} online={online}/>}/>
-      <Route path="/notifiche" element={<Page title="Notifiche" icon="bell"><section className="panel"><h2>Nessuna nuova notifica.</h2><p>Consulta l’avviso dimostrativo per il maltempo.</p><Action to="/maltempo" icon="rain" variant="outline">Rain delay</Action></section></Page>}/>
+      <Route path="/notifiche" element={<Page title="Notifiche" icon="bell"><section className="panel">{records(demo).some(({ refund }) => refund === 'pending') ? <><h2>Rimborsi da scegliere</h2><ul className="lesson-list">
+        {records(demo).filter(({ refund }) => refund === 'pending').map(({ id, slot }) => <li key={id}><Link to={'/lezione/' + encodeURIComponent(id)}>Scegli il rimborso · {slot.replace('T', ' ')}</Link></li>)}
+      </ul></> : <h2>Nessuna nuova notifica.</h2>}<p>Consulta l’avviso dimostrativo per il maltempo.</p><Action to="/maltempo" icon="rain" variant="outline">Rain delay</Action></section></Page>}/>
       <Route path="/maltempo" element={<Page title="Rain delay." icon="rain"><p>Scenario dimostrativo.</p><p>La lezione è stata sospesa o annullata. Consulta i dettagli per sapere come recuperarla.</p><Action to="/contatti" variant="outline">Contatti</Action></Page>}/>
-      <Route path="/lezioni" element={<Page title="Ogni giocatore ha la sua partita." icon="racket" back="/"><p>Che sia il tuo primo colpo o il prossimo passo del tuo percorso, costruiamo insieme un allenamento adatto a te.</p><Action to="/prenota">Prenota una lezione</Action></Page>}/>
-      <Route path="/come-funziona" element={<Page title="Come funziona" icon="calendar" back="/"><p>Scegli un orario disponibile, accedi al tuo account e conferma. Se hai già delle ore, puoi utilizzarle direttamente.</p><p>La demo usa un profilo già attivo e dati fittizi.</p><Action to="/allievo">Esplora l’area allievo</Action></Page>}/>
+      <Route path="/movimenti" element={<Page title="Movimenti wallet" back="/crediti"><WalletMoves data={business(demo)}/></Page>}/>
+      <Route path="/acquista/:id" element={<PurchasePage demo={demo} setDemo={setDemo}/>}/>
+      <Route path="/invito/:id" element={<PurchasePage demo={demo} setDemo={setDemo} invited/>}/>
+      </Route>
+      <Route path="/lezioni"  element={<Page title="Ogni giocatore ha la sua partita." icon="racket" back="/"><p>Che sia il tuo primo colpo o il prossimo passo del tuo percorso, costruiamo insieme un allenamento adatto a te.</p><Action to="/prenota">Prenota una lezione</Action></Page>}/>
+      <Route path="/come-funziona" element={<Page title="Come funziona" icon="calendar" back="/"><p>Scegli un orario disponibile, accedi al tuo account e conferma. Se hai crediti nel wallet, puoi usarli per una lezione ordinaria.</p><p>La demo usa un profilo già attivo e dati fittizi.</p><Action to="/allievo">Esplora l’area allievo</Action></Page>}/>
       <Route path="/contatti" element={<Page title="Contatti" back="/"><p>I recapiti dell’insegnante saranno aggiunti dopo la validazione.</p></Page>}/>
       <Route path="/privacy" element={<Page title="Privacy" back="/"><p>La demo conserva prenotazioni e preferenze fittizie nel browser. L’informativa del servizio sarà disponibile dopo la validazione.</p><Action to="/famiglia" variant="outline">Vai al reset demo</Action></Page>}/>
       <Route path="/condizioni" element={<Page title="Condizioni" back="/"><p>Le condizioni del servizio saranno disponibili dopo la validazione. Le operazioni nella demo sono simulate.</p></Page>}/>
       <Route path="*" element={<Navigate to="/" replace/>}/>
     </Routes>
-    {supplementalNav && <BottomNav/>}
   </div>
 }
 

@@ -53,3 +53,9 @@ RLS per user/household; admin role assigned server-side; least privilege; MFA ad
 
 ## Deployment proposed
 GitHub repo tennis-coaching; staging tennis.sourlemon.cloud on Aruba VPS/Caddy. Build static web; API behind reverse proxy; separate staging environment, TLS, access protection, noindex, test Stripe keys, separate database. Use Docker Compose or systemd after inspecting existing server; do not overwrite existing Caddy config. CI lint/typecheck/test/build; deploy only with explicit approval, backup and rollback. .env.example with placeholders, .env ignored. No credentials in Git.
+
+## Sprint 02.1 · Registro locale e migrazione
+
+Il record localStorage esistente conserva calendario, profili, lista d'attesa e prenotazioni. La normalizzazione aggiunge `business` e `lessons` senza cambiare la chiave. Le prenotazioni legacy pagate in ore sono importate al valore della tariffa demo applicabile e preservano lo slot. Al primo salvataggio il record normalizzato viene conservato. Le operazioni economiche usano interi in centesimi. Il wallet è un registro di movimenti con allocazione ai lotti, provenienza, scadenza e valore economico. Ordini, commissioni, costi e prezzi di lezione sono acquisiti al momento dell'operazione. Le mutazioni passano dalla stessa scrittura del record e da Web Locks quando disponibile. Rif. `business.ts`, `lessons.ts` e `demo.ts`.
+
+In futuro migrare verso transazioni lato server con vincoli di unicità per ordini, utilizzi, rimborsi e movimento contabile, con lock sul wallet e riserva stock. Validare l'identità di titolare e beneficiario, i limiti di vendita, l'accesso agli inviti e la provenienza delle operazioni. Il prototipo usa un solo wallet familiare nel browser e non garantisce isolamento tra utenti o dispositivi.

@@ -1,7 +1,9 @@
+import { breakPrice, business, expireLots, quote, requestId, spend, today, walletBalance, type Business } from './business'
+import { directSale, records, type Lesson } from './lessons'
+
 export const venue = 'Piancastagnaio'
 export const duration = 60
-export const lessonPrice = 3500
-export const capacity = 300
+export const lessonPrice = 3000
 
 export const days = [
   { date: '2026-12-11', short: 'Ven', number: 11 },
@@ -31,7 +33,7 @@ export type AdminState = {
   packVisible: boolean
   giftVisible: boolean
 }
-export type Demo = { version: 1; bookings: Booking[]; waitlist: string[]; admin?: AdminState }
+export type Demo = { version: 1; bookings: Booking[]; waitlist: string[]; admin?: AdminState; business?: Business; lessons?: Lesson[] }
 
 export function adminState(demo: Demo): AdminState {
   return demo.admin ?? { calendar: [], hidden: [], weather: [], names: {}, lesson: lessonPrice,
@@ -56,7 +58,30 @@ export const initialDemo = (): Demo => ({
 })
 
 export function balance(demo: Demo) {
-  return 180 - demo.bookings.reduce((sum, booking) => sum + booking.credits, 0)
+  return walletBalance(business(demo))
+}
+
+export function migrateDemo(demo: Demo): Demo {
+  if (demo.business) return demo
+  let data = business(demo)
+  if (demo.admin || demo.bookings.some((booking) => booking.credits > 0)) {
+    data = { ...data, moves: data.moves.map((move) => ({ ...move, units: adminState(demo).lesson * 3 })) }
+  }
+  const lessons = records(demo).map((lesson) => {
+    if (lesson.method === 'payment' && lesson.status === 'booked') {
+      data = directSale(data, lesson.id, lesson.student, lesson.paid, [], 0, lesson.date)
+    }
+    const units = Math.round(lesson.wallet / 60 * lesson.ordinary)
+    if (units && lesson.status === 'booked') data = spend(data, units, lesson.id, 'Prenotazione importata', lesson.student, lesson.date)
+    return { ...lesson, wallet: units, refund: lesson.status === 'cancelled' && units ? 'wallet' as const : lesson.refund }
+  })
+  return { ...demo, business: data, lessons }
+}
+
+export function lessonQuote(demo: Demo, slot: string) {
+  const ordinary = adminState(demo).lesson
+  const discount = business(demo).breaks[slot]
+  return { ordinary, discount, price: discount === undefined ? ordinary : breakPrice(ordinary, discount) }
 }
 
 export function slotFromId(id: string): Slot {
@@ -98,29 +123,47 @@ export function bookingDays(demo: Demo) {
     })
 }
 
-export function reserve(demo: Demo, slot: string, student: Student, method: 'credits' | 'payment', expectedPrice?: number): { error: string } | { demo: Demo } {
+export function reserve(rawDemo: Demo, slot: string, student: Student, method: 'credits' | 'payment', expectedPrice?: number,
+  coupon = '', request = requestId()): { error: string } | { demo: Demo } {
+  const demo = migrateDemo(rawDemo)
   if (!publishedSlots(demo).some((candidate) => candidate.id === slot) || demo.bookings.some((booking) => overlaps(booking.slot, slot))) {
     return { error: 'Slot non più disponibile. Scegli un altro orario.' }
   }
-  if (!students.some((candidate) => candidate.id === student)) {
-    return { error: 'Scegli un allievo della famiglia.' }
+  if (!students.some((candidate) => candidate.id === student) || records(demo).some(({ id }) => id === request)) {
+    return { error: 'Prenotazione già registrata o profilo non disponibile.' }
   }
-  if (method === 'credits' && balance(demo) < duration) {
-    return { error: 'Le ore residue sono insufficienti. Puoi simulare il pagamento.' }
+  const offer = lessonQuote(demo, slot)
+  const promo = offer.discount !== undefined
+  if ((promo && (method !== 'payment' || coupon.trim())) || (method === 'credits' && coupon.trim())) {
+    return { error: promo ? 'Palla Break richiede il pagamento diretto e non accetta codici.' : 'I codici sconto si applicano al pagamento diretto.' }
   }
-  const price = adminState(demo).lesson
-  if (method === 'payment' && expectedPrice !== undefined && expectedPrice !== price) {
-    return { error: 'La tariffa è cambiata. Controlla il totale e conferma di nuovo.' }
+  try {
+    let data = business(demo)
+    const price = quote(data, offer.price, 'lesson', student, coupon)
+    if (expectedPrice !== undefined && expectedPrice !== price.total) throw new Error('La tariffa è cambiata. Controlla il totale e conferma di nuovo.')
+    const date = today()
+    const paid = method === 'payment' ? price.total : 0
+    const wallet = method === 'credits' ? offer.ordinary : 0
+    data = wallet ? spend(data, wallet, request, 'Prenotazione lezione', student, date)
+      : directSale(data, request, student, paid, price.codes, price.bonus, date)
+    const lesson: Lesson = { id: request, slot, student, date, ordinary: offer.ordinary, court: data.settings.court,
+      paid, wallet, walletValue: wallet ? -data.moves.at(-1)!.value : 0, method, promo,
+      status: 'booked', refund: 'none', notes: '', history: [] }
+    return { demo: { ...demo, business: data, lessons: [...records(demo), lesson],
+      bookings: [...demo.bookings, { slot, student, credits: wallet, ...(method === 'payment' ? { price: paid } : {}) }] } }
+  } catch (reason) {
+    return { error: reason instanceof Error ? reason.message : 'Prenotazione non riuscita.' }
   }
-  const booking: Booking = method === 'credits' ? { slot, student, credits: duration } : { slot, student, credits: 0, price }
-  return { demo: { ...demo, bookings: [...demo.bookings, booking] } }
 }
 
 const storageKey = 'tennis-demo-v1'
 export function readDemo(): Demo {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
-    if (value?.version === 1 && Array.isArray(value.bookings) && Array.isArray(value.waitlist)) return value
+    if (value?.version === 1 && Array.isArray(value.bookings) && Array.isArray(value.waitlist)) {
+      const demo = migrateDemo(value)
+      return { ...demo, business: expireLots(business(demo)) }
+    }
   } catch {
     // The sample can still be browsed if storage is unavailable.
   }
@@ -129,7 +172,8 @@ export function readDemo(): Demo {
 
 export async function updateDemo(change: (demo: Demo) => Demo) {
   const update = () => {
-    const next = change(readDemo())
+    const updated = change(readDemo())
+    const next = { ...updated, business: expireLots(business(updated)) }
     localStorage.setItem(storageKey, JSON.stringify(next))
     return next
   }

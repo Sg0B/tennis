@@ -1,143 +1,89 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { Icon } from './art'
-import { cancelForWeather, hideOccurrence, saveCalendar } from './admin-model'
-import { adminState, balance, dateLabel, demoStudents, euro, occurrences, publishedSlots, slots, updateDemo, type CalendarEntry, type Demo } from './demo'
+import { useState, type FormEvent } from 'react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Icon, type SymbolName } from './art'
+import { VisualCalendar } from './admin-calendar'
+import { Cash, type Save } from './cash'
+import { business, creditsLabel, feeFor, today } from './business'
+import { adminState, balance, dateLabel, demoStudents, euro, overlaps, publishedSlots, type Demo } from './demo'
+import { economics, records, updateLesson, type Lesson, type LessonAction } from './lessons'
+import { Feedback, useDemoSave, type DemoControls } from './student-commerce'
 
-const labels = { open: 'Disponibilità pubblicata', club: 'Corso circolo', personal: 'Blocco personale' }
+const navigation: { name: string; to: string; icon: SymbolName }[] = [
+  { name: 'Home', to: '/admin', icon: 'home' },
+  { name: 'Calendario', to: '/admin/calendario', icon: 'calendar' },
+  { name: 'Lezioni', to: '/admin/lezioni', icon: 'racket' },
+  { name: 'Coach', to: '/admin/coach', icon: 'chat' },
+  { name: 'Cassa', to: '/admin/cassa', icon: 'pay' },
+]
 
-function shift(date: string, days: number) {
-  const value = new Date(date + 'T12:00:00Z')
-  value.setUTCDate(value.getUTCDate() + days)
-  return value.toISOString().slice(0, 10)
+const lessonActions: Record<LessonAction, string> = {
+  details: 'Modifica dettagli', reschedule: 'Riprogramma', teacher: 'Annulla per conto dell’insegnante',
+  weather: 'Annulla per forza maggiore o maltempo', student: 'Registra annullamento dell’allievo',
+  absent: 'Registra assenza', completed: 'Completa lezione',
+}
+const statusLabels = { booked: 'In programma', completed: 'Completata', absent: 'Assenza', cancelled: 'Annullata' }
+const refundLabels = { none: '—', pending: 'In attesa della scelta allievo', money: 'Metodo originale', wallet: 'Wallet', rescheduled: 'Riprogrammata' }
+
+function freeSlots(demo: Demo) {
+  return publishedSlots(demo).filter(({ id }) => !demo.bookings.some(({ slot }) => overlaps(slot, id)))
 }
 
-function validateDay(date: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && shift(date, 0) === date
+function Coach({ demo }: { demo: Demo }) {
+  const ordinary = adminState(demo).lesson
+  const data = business(demo)
+  const free = freeSlots(demo).filter(({ id }) => data.breaks[id] === undefined)
+  const price = Math.round(ordinary * .85)
+  const savings = price - feeFor(data, price) - data.settings.court
+  const cards = [
+    { title: 'Riempi un orario libero', motivation: free.length ? `${free.length} orari ordinari sono ancora prenotabili. Prova a riempirne uno con Palla Break.` : 'Al momento non risultano orari ordinari liberi.',
+      scenario: `Con il 15% di sconto: ${euro(price)} di prezzo, ${euro(savings)} di margine stimato.`, to: '/admin/calendario', label: 'Valuta gli orari' },
+    { title: 'Prepara la prossima ricarica', motivation: `La famiglia demo dispone di ${creditsLabel(balance(demo))} crediti. Controlla se il saldo è sufficiente per un’altra lezione.`,
+      scenario: `Una lezione ordinaria richiede ${creditsLabel(ordinary)} crediti.`, to: '/admin/cassa', label: 'Valuta il wallet' },
+    { title: 'Tieni d’occhio la soglia', motivation: 'Il prezzo e i costi configurati determinano quali iniziative conviene simulare.',
+      scenario: `La soglia impostata è ${euro(data.settings.minMargin)}/ora.`, to: '/admin/cassa', label: 'Apri la cassa' },
+  ]
+  return <section><h2>Suggerimenti del Coach</h2><p>Analisi dimostrativa dei dati locali.</p><div className="wallet-products">
+    {cards.map(({ title, motivation, scenario, to, label }) => <article className="panel" key={title}>
+      <h3>{title}</h3><p>{motivation}</p><p><strong>{scenario}</strong></p><Link className="action outline" to={to}>{label}</Link>
+    </article>)}
+  </div></section>
 }
 
-const sections = ['Calendario', 'Formule', 'Allievi', 'Maltempo'] as const
-type Section = typeof sections[number]
-type Save = (change: (demo: Demo) => Demo, message: string) => Promise<boolean>
-
-function Calendar({ demo, save }: { demo: Demo; save: Save }) {
-  const admin = adminState(demo)
-  const [day, setDay] = useState('2026-12-12')
-  const [view, setView] = useState('Settimana')
-  const [edit, setEdit] = useState<number>()
-  const [kind, setKind] = useState<CalendarEntry['kind']>('open')
-  const [date, setDate] = useState(day)
-  const [time, setTime] = useState('14:00')
-  const [until, setUntil] = useState('')
-  const [remove, setRemove] = useState('')
-  const first = view === 'Mese' ? day.slice(0, 7) + '-01' : view === 'Settimana' ? shift(day, -((new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7)) : day
-  const last = view === 'Mese' ? shift(shift(first, 32).slice(0, 7) + '-01', -1) : view === 'Settimana' ? shift(first, 6) : first
-  const period = (id: string) => id.slice(0, 10) >= first && id.slice(0, 10) <= last
+function Home({ demo }: { demo: Demo }) {
+  const day = today()
+  const lessons = records(demo).filter(({ status }) => status === 'booked').sort((a, b) => a.slot.localeCompare(b.slot))
+  const outstanding = records(demo).filter(({ refund }) => refund === 'pending')
+  const totals = economics(demo, day.slice(0, 7) + '-01', day)
+  const free = freeSlots(demo)
   const names = demoStudents(demo)
-  const visible = publishedSlots(demo)
-    .filter(({ id }) => !demo.bookings.some(({ slot }) => slot === id))
-    .map(({ id }) => ({ id, label: labels.open, removable: true }))
-  const blocks = admin.calendar.flatMap((entry) => entry.kind === 'open' ? [] : occurrences(entry).map((id) =>
-    ({ id, label: labels[entry.kind], removable: true })))
-  const booked = demo.bookings.map(({ slot, student }) =>
-    ({ id: slot, label: 'Lezione · ' + names.find(({ id }) => id === student)?.name, removable: false }))
-  const rain = admin.weather.map(({ slot }) => ({ id: slot, label: 'Rain delay · annullata', removable: false }))
-  const hidden = slots.filter(({ id }) => admin.hidden.includes(id)).map(({ id }) => ({ id, label: 'Disponibilità ritirata', removable: false }))
-  const items = [...visible, ...blocks, ...booked, ...rain, ...hidden].filter(({ id }) => period(id)).sort((a, b) => a.id.localeCompare(b.id))
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    const previous = edit === undefined ? undefined : admin.calendar[edit]
-    const entry = { slot: date + 'T' + time, kind, until: until || undefined, skipped: previous?.slot === date + 'T' + time ? previous?.skipped : undefined }
-    const ok = await save((current) => {
-      if (!validateDay(date) || !/^([01]\d|2[0-2]):[0-5]\d$/.test(time) ||
-          (until && (!validateDay(until) || until < date || until > shift(date, 91)))) {
-        throw new Error('Controlla data, orario e fine serie. La serie può durare fino a 13 settimane.')
-      }
-      const index = previous ? adminState(current).calendar.findIndex((item) => JSON.stringify(item) === JSON.stringify(previous)) : undefined
-      if (index === -1) throw new Error('La serie è cambiata. Selezionala di nuovo.')
-      return saveCalendar(current, entry, index)
-    }, 'Calendario aggiornato.')
-    if (ok) { setEdit(undefined); setDay(date); setUntil('') }
-  }
-
-  return <div className="admin-calendar">
-    <section className="panel">
-      <h2>Agenda</h2>
-      <div className="admin-fields">
-        <label>Vista<select value={view} onChange={(event) => setView(event.target.value)}><option>Giorno</option><option>Settimana</option><option>Mese</option></select></label>
-        <label>Data di riferimento<input type="date" value={day} onChange={(event) => { if (validateDay(event.target.value)) setDay(event.target.value) }}/></label>
-      </div>
-      <p className="admin-period">{dateLabel(first)}{first !== last && ' – ' + dateLabel(last)}</p>
-      {items.length ? <ul className="admin-agenda">
-        {items.map(({ id, label, removable }) => <li key={id + label}>
-          <div><strong>{id.slice(11)} · {dateLabel(id.slice(0, 10))}</strong><span>{label}</span></div>
-          {removable && (remove === id ? <div className="admin-row-actions">
-            <button type="button" className="text-button" onClick={async () => {
-              if (await save((current) => hideOccurrence(current, id), 'Occorrenza rimossa.')) setRemove('')
-            }}>Conferma rimozione</button>
-            <button type="button" className="text-button" onClick={() => setRemove('')}>Annulla</button>
-          </div> : <button type="button" className="text-button" aria-label={`Rimuovi ${id.slice(11)} del ${dateLabel(id.slice(0, 10))}`} onClick={() => setRemove(id)}>Rimuovi</button>)}
-        </li>)}
-      </ul> : <p>Nessun evento in questo periodo.</p>}
-    </section>
-    <div>
-      <form className="panel admin-form" onSubmit={submit}>
-        <h2>{edit === undefined ? 'Aggiungi orario' : 'Modifica evento o serie'}</h2>
-        <label>Tipo<select value={kind} onChange={(event) => {
-          const value = event.target.value
-          if (value === 'open' || value === 'club' || value === 'personal') setKind(value)
-        }}><option value="open">Disponibilità prenotabile</option><option value="club">Corso circolo non prenotabile</option><option value="personal">Blocco personale</option></select></label>
-        <div className="admin-fields">
-          <label>Giorno<input required type="date" value={date} onChange={(event) => setDate(event.target.value)}/></label>
-          <label>Inizio<input required type="time" max="22:59" value={time} onChange={(event) => setTime(event.target.value)}/></label>
-        </div>
-        <label>Ripeti ogni settimana fino al<input type="date" min={date} value={until} onChange={(event) => setUntil(event.target.value)}/></label>
-        <p>Durata 60 minuti. Lascia vuota la fine serie per aggiungere un solo evento.</p>
-        <button className="action" type="submit">{edit === undefined && kind === 'open' ? 'Pubblica disponibilità' : 'Salva evento'}</button>
-        {edit !== undefined && <button className="text-button" type="button" onClick={() => { setEdit(undefined); setUntil('') }}>Annulla modifica</button>}
-      </form>
-      {admin.calendar.length > 0 && <section className="panel">
-        <h2>Eventi inseriti</h2>
-        <ul className="admin-agenda">{admin.calendar.map((entry, index) => <li key={entry.slot + entry.kind + index}>
-          <div><strong>{entry.slot.slice(11)} · {dateLabel(entry.slot.slice(0, 10))}</strong><span>{labels[entry.kind]}{entry.until && ' · Settimanale'}</span></div>
-          <button type="button" className="text-button" onClick={() => {
-            setEdit(index); setDate(entry.slot.slice(0, 10)); setTime(entry.slot.slice(11)); setKind(entry.kind); setUntil(entry.until ?? '')
-          }}>Modifica</button>
-        </li>)}</ul>
-      </section>}
+  return <>
+    <dl className="admin-stats">
+      <div><dt>Lezioni di oggi</dt><dd>{lessons.filter(({ slot }) => slot.startsWith(day)).length}</dd></div>
+      <div><dt>Disponibilità libere</dt><dd>{free.length}</dd></div>
+      <div><dt>Rimborsi da scegliere</dt><dd>{outstanding.length}</dd></div>
+      <div><dt>Incassi netti del mese</dt><dd>{euro(totals.gross - totals.returned)}</dd></div>
+    </dl>
+    <div className="admin-calendar">
+      <section className="panel"><h2>Prossime prenotazioni</h2>
+        {lessons.length ? <ul className="admin-agenda">{lessons.slice(0, 5).map(({ id, slot, student }) => <li key={id}>
+          <div><strong>{slot.slice(11)} · {dateLabel(slot.slice(0, 10))}</strong><span>{names.find(({ id }) => id === student)?.name}</span></div>
+          <Link className="text-button" to={'/admin/lezioni/' + encodeURIComponent(id)}>Apri lezione</Link>
+        </li>)}</ul> : <p>Nessuna prenotazione in programma.</p>}
+      </section>
+      <section className="panel admin-form"><h2>Azioni rapide</h2>
+        <Link className="action lime" to="/admin/calendario">Gestisci disponibilità</Link>
+        <Link className="action outline" to="/admin/lezioni">Consulta lezioni e allievi</Link>
+        <p>Lista d’attesa: {demo.waitlist.length} richieste demo.</p>
+        <p>Rimborsi diretti richiedono la scelta esplicita dell’allievo nella sua area.</p>
+      </section>
     </div>
-  </div>
-}
-
-function Products({ demo, save }: { demo: Demo; save: Save }) {
-  const admin = adminState(demo)
-  return <form className="panel admin-form admin-wide" onSubmit={(event) => {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    void save((current) => {
-      const price = (key: string) => {
-        const cents = Math.round(Number(data.get(key)) * 100)
-        if (!Number.isSafeInteger(cents) || cents < 100 || cents > 100000) throw new Error('Inserisci un prezzo tra 1 e 1.000 euro.')
-        return cents
-      }
-      return { ...current, admin: { ...adminState(current), lesson: price('lesson'), pack: price('pack'), gift: price('gift'),
-        packVisible: data.has('packVisible'), giftVisible: data.has('giftVisible') } }
-    }, 'Formule aggiornate.')
-  }}>
-    <h2>Prezzi e visibilità</h2>
-    <label>Lezione singola (€)<input name="lesson" type="number" step=".01" min="1" max="1000" required defaultValue={admin.lesson / 100}/></label>
-    <label>Pacchetto da 5 ore (€)<input name="pack" type="number" step=".01" min="1" max="1000" required defaultValue={admin.pack / 100}/></label>
-    <label className="option"><input type="checkbox" name="packVisible" defaultChecked={admin.packVisible}/>Mostra il pacchetto</label>
-    <label>Gift card da 1 ora (€)<input name="gift" type="number" step=".01" min="1" max="1000" required defaultValue={admin.gift / 100}/></label>
-    <label className="option"><input type="checkbox" name="giftVisible" defaultChecked={admin.giftVisible}/>Mostra la gift card</label>
-    <button className="action" type="submit">Salva formule</button>
-  </form>
+    <Coach demo={demo}/>
+  </>
 }
 
 function Students({ demo, save }: { demo: Demo; save: Save }) {
   const names = demoStudents(demo)
-  return <form className="panel admin-form admin-wide" onSubmit={(event) => {
+  return <form className="panel admin-form" onSubmit={(event) => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     void save((current) => {
@@ -146,79 +92,110 @@ function Students({ demo, save }: { demo: Demo; save: Save }) {
       return { ...current, admin: { ...adminState(current), names } }
     }, 'Profili demo aggiornati.')
   }}>
-    <h2>Famiglia demo</h2>
-    <p>{balance(demo) / 60} ore nel portafoglio condiviso.</p>
+    <h2>Famiglia demo</h2><p>{creditsLabel(balance(demo))} crediti nel wallet condiviso.</p>
     {names.map(({ id, name }) => <label key={id}>{id === 'marco' ? 'Titolare' : 'Familiare'}<input name={id} required maxLength={28} defaultValue={name}/></label>)}
     <button className="action" type="submit">Salva profili</button>
   </form>
 }
 
-function Weather({ demo, save }: { demo: Demo; save: Save }) {
-  const [selected, setSelected] = useState<string[]>([])
-  const [preview, setPreview] = useState(false)
-  const chosen = demo.bookings.filter(({ slot }) => selected.includes(slot))
-  const names = demoStudents(demo)
-  return <section className="panel admin-form admin-wide">
-    <h2>Rain delay</h2>
-    <p>Seleziona le lezioni da annullare per maltempo.</p>
-    {demo.bookings.length === 0 && <p>Nessuna lezione in programma.</p>}
-    {demo.bookings.map(({ slot, student }) => <label className="option" key={slot}>
-      <input type="checkbox" checked={selected.includes(slot)} onChange={(event) => {
-        setPreview(false)
-        setSelected(event.target.checked ? [...selected, slot] : selected.filter((id) => id !== slot))
-      }}/>
-      {dateLabel(slot.slice(0, 10))} · {slot.slice(11)} · {names.find(({ id }) => id === student)?.name}
-    </label>)}
-    {preview && chosen.length > 0 ? <div className="notice">
-      <p>{chosen.length} lezioni da annullare. Ore da restituire: {chosen.reduce((total, booking) => total + booking.credits, 0) / 60}. Gli orari resteranno bloccati.</p>
-      <button className="action" type="button" onClick={async () => {
-        if (await save((current) => cancelForWeather(current, chosen.map(({ slot }) => slot)), 'Annullamento registrato. Crediti demo aggiornati.')) {
-          setSelected([]); setPreview(false)
-        }
-      }}>Conferma annullamento</button>
-      <button className="text-button" type="button" onClick={() => setPreview(false)}>Torna alla selezione</button>
-    </div> : <button className="action outline" type="button" disabled={!chosen.length} onClick={() => setPreview(true)}>Anteprima annullamento</button>}
-  </section>
+function LessonEditor({ demo, lesson, save }: { demo: Demo; lesson: Lesson; save: Save }) {
+  const [action, setAction] = useState<LessonAction>('details')
+  const [edit, setEdit] = useState(false)
+  const name = demoStudents(demo).find(({ id }) => id === lesson.student)?.name
+  const actions = (Object.keys(lessonActions) as LessonAction[]).filter((key) => lesson.status === 'booked' || (lesson.refund === 'pending' && key === 'reschedule'))
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const reason = String(data.get('reason') ?? '')
+    const value = String(data.get('value') ?? '')
+    if (await save((current) => updateLesson(current, lesson.id, action, reason, value), 'Lezione aggiornata.')) setEdit(false)
+  }
+  return <>
+    <Link className="text-button" to="/admin/lezioni">Torna alle lezioni</Link>
+    <section className="panel admin-form">
+      <h2>{name} · {dateLabel(lesson.slot.slice(0, 10))} · {lesson.slot.slice(11)}</h2>
+      <p>Piancastagnaio · Campo coperto · 60 minuti</p>
+      <p>Stato: <strong>{statusLabels[lesson.status]}</strong>{lesson.promo && ' · Palla Break'}</p>
+      <p>Pagamento: {lesson.method === 'credits' ? creditsLabel(lesson.wallet) + ' crediti' : lesson.method === 'payment' ? euro(lesson.paid) + ' simulati' : 'Lezione demo preesistente'}</p>
+      <p>Rimborso: {refundLabels[lesson.refund]}</p>
+      {lesson.notes && <p>{lesson.notes}</p>}
+      {actions.length > 0 && !edit && <button className="action lime" type="button" onClick={() => { setEdit(true); setAction(actions[0]) }}>Modifica lezione</button>}
+      {lesson.refund === 'pending' && <Link className="action outline" to={'/lezione/' + encodeURIComponent(lesson.id)}>Apri scelta rimborso dell’allievo</Link>}
+    </section>
+    {edit && <form className="panel admin-form" onSubmit={submit}>
+      <h2>Modifica lezione</h2>
+      <label>Azione<select value={action} onChange={(event) => {
+        const value = actions.find((key) => key === event.target.value)
+        if (value) setAction(value)
+      }}>{actions.map((key) => <option key={key} value={key}>{lessonActions[key]}</option>)}</select></label>
+      {action === 'details' && <label>Note della lezione<textarea name="value" rows={3} defaultValue={lesson.notes} maxLength={500}/></label>}
+      {action === 'reschedule' && <label>Nuovo orario<select name="value" required>
+        <option value="">Scegli una disponibilità ordinaria</option>
+        {freeSlots(demo).filter(({ id }) => business(demo).breaks[id] === undefined).map(({ id, date, time }) =>
+          <option value={id} key={id}>{dateLabel(date)} · {time}</option>)}
+      </select></label>}
+      {(action === 'weather' || action === 'teacher') && <p>{lesson.method === 'credits' ? 'Verranno restituiti i crediti originari.' : lesson.method === 'payment' ? 'L’allievo potrà scegliere il rimborso o concordare un nuovo orario.' : 'Lezione demo senza pagamento registrato.'}</p>}
+      {action === 'student' && <p>La politica di rimborso per annullamenti dell’allievo è da definire. Verrà registrato l’annullamento.</p>}
+      <label>Motivazione<textarea name="reason" rows={2} required maxLength={300}/></label>
+      <button className="action" type="submit">Conferma modifica</button>
+      <button className="text-button" type="button" onClick={() => setEdit(false)}>Annulla modifica</button>
+    </form>}
+    <section className="panel"><h2>Storico modifiche</h2>
+      {lesson.history.length ? <ul className="admin-agenda">{lesson.history.map(({ date, action, reason, detail }, index) => <li key={index}>
+        <div><strong>{date} · {action === 'refund' ? 'Rimborso' : lessonActions[action]}</strong><span>{reason}</span>{detail && <span>{detail}</span>}</div>
+      </li>)}</ul> : <p>Nessuna modifica registrata.</p>}
+    </section>
+  </>
 }
 
-export function Admin({ demo, setDemo }: { demo: Demo; setDemo: (value: Demo) => void }) {
-  const [section, setSection] = useState<Section>('Calendario')
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-  const admin = adminState(demo)
-  const save: Save = async (change, message) => {
-    setError(''); setMessage('')
-    try {
-      setDemo(await updateDemo(change))
-      setMessage(message)
-      return true
-    } catch (reason) {
-      setError(reason instanceof Error && !(reason instanceof DOMException) ? reason.message : 'Salvataggio non riuscito. Riprova.')
-      return false
-    }
-  }
-  const panels: Record<Section, ReactNode> = {
-    Calendario: <Calendar demo={demo} save={save}/>,
-    Formule: <Products demo={demo} save={save}/>,
-    Allievi: <Students demo={demo} save={save}/>,
-    Maltempo: <Weather demo={demo} save={save}/>,
-  }
-  return <main className="admin" id="contenuto">
-    <header className="admin-header">
-      <div><p className="eyebrow">Area insegnante · Demo</p><h1>Gestione campo.</h1></div>
-      <Link to="/allievo" className="action outline"><Icon name="home"/><span>Area allievo</span></Link>
-    </header>
-    <p>Dati dimostrativi salvati in questo browser. L’area è accessibile senza login.</p>
-    <dl className="admin-stats">
-      <div><dt>Lezioni in programma</dt><dd>{demo.bookings.length}</dd></div>
-      <div><dt>Orari liberi</dt><dd>{publishedSlots(demo).filter(({ id }) => !demo.bookings.some(({ slot }) => slot === id)).length}</dd></div>
-      <div><dt>Pagamenti simulati attivi</dt><dd>{euro(demo.bookings.reduce((total, item) => total + (item.price ?? 0), 0))}</dd></div>
-      <div><dt>Annullate per pioggia</dt><dd>{admin.weather.length}</dd></div>
-    </dl>
-    <nav className="admin-nav" aria-label="Sezioni amministrative">{sections.map((key) =>
-      <button type="button" key={key} aria-pressed={section === key} onClick={() => { setSection(key); setMessage(''); setError('') }}>{key}</button>)}</nav>
-    {message && <p className="notice" role="status">{message}</p>}
-    {error && <p className="notice" role="alert">{error}</p>}
-    {panels[section]}
-  </main>
+function Lessons({ demo, save, detail }: { demo: Demo; save: Save; detail?: string }) {
+  const [filter, setFilter] = useState('all')
+  const lessons = records(demo)
+  const selected = lessons.find(({ id }) => id === detail)
+  const names = demoStudents(demo)
+  if (selected) return <LessonEditor key={selected.id} lesson={selected} demo={demo} save={save}/>
+  return <div className="admin-calendar">
+    <section className="panel">
+      <h2>Prenotazioni e storico</h2>
+      <label>Stato<select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Tutti</option>
+        {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      <ul className="admin-agenda">{[...lessons].filter(({ status }) => filter === 'all' || filter === status)
+        .sort((a, b) => b.slot.localeCompare(a.slot)).map(({ id, slot, status, student, refund }) => <li key={id}>
+          <div><strong>{dateLabel(slot.slice(0, 10))} · {slot.slice(11)}</strong>
+            <span>{names.find(({ id }) => id === student)?.name} · {statusLabels[status]}{refund === 'pending' && ' · Rimborso da scegliere'}</span></div>
+          <Link className="text-button" to={'/admin/lezioni/' + encodeURIComponent(id)}>Dettaglio</Link>
+        </li>)}</ul>
+    </section>
+    <Students demo={demo} save={save}/>
+  </div>
+}
+
+function safeRouteId(value?: string) {
+  try { return value ? decodeURIComponent(value) : undefined }
+  catch { return undefined }
+}
+
+export function Admin({ demo, setDemo }: DemoControls) {
+  const { pathname } = useLocation()
+  const [, , section, detail] = pathname.split('/')
+  const transaction = useDemoSave(setDemo)
+  const content = section === 'calendario' ? <VisualCalendar demo={demo} save={transaction.save}/>
+    : section === 'lezioni' ? <Lessons demo={demo} save={transaction.save} detail={safeRouteId(detail)}/>
+    : section === 'coach' ? <Coach demo={demo}/>
+    : section === 'cassa' ? <Cash demo={demo} save={transaction.save}/>
+    : <Home demo={demo}/>
+  return <div className="has-bottom">
+    <main className="admin" id="contenuto">
+      <header className="admin-header">
+        <div><p className="eyebrow">Area insegnante · Demo</p><h1>{navigation.find(({ to }) => to === '/admin/' + section)?.name ?? 'Gestione campo.'}</h1></div>
+        <Link to="/allievo" className="action outline"><Icon name="home"/><span>Area allievo</span></Link>
+      </header>
+      {!section && <p>Dati dimostrativi salvati in questo browser. L’area è accessibile senza login.</p>}
+      <Feedback feedback={transaction.feedback}/>
+      {content}
+    </main>
+    <nav className="bottom" aria-label="Area insegnante">{navigation.map(({ name, to, icon }, index) =>
+      <NavLink key={to} to={to} end={index === 0} onClick={transaction.clear}><Icon name={icon}/><span>{name}</span></NavLink>)}</nav>
+  </div>
 }
