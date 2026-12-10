@@ -21,3 +21,30 @@ Questo kit è la fonte iniziale delle specifiche, non un'applicazione già svilu
 - references/: due immagini approvate, riferimento visivo vincolante.
 
 In caso di conflitto: requisiti espliciti del PRD prevalgono sui dettagli dimostrativi delle immagini. Non interpretare i dati fittizi come dati reali.
+
+## Sprint 01 · Avvio locale
+
+Richiede Node.js 20.19+ o 22.12+ e npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Apri l’indirizzo indicato da Vite. La home allievo è disponibile su `/allievo` e la prenotazione su `/prenota`. Il profilo demo parte con 3 ore residue. Da **Profilo e famiglia → Reset demo** puoi ripristinare prenotazioni, crediti e iscrizioni iniziali.
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run preview -- --port 3000 --strictPort
+```
+
+Con la preview in esecuzione, lancia il collaudo browser in un altro terminale. Installa Chromium con `npx playwright install chromium` oppure imposta `TENNIS_CHROMIUM` al percorso del browser di sistema. Gli screenshot sono scritti in `test-results/`.
+
+```sh
+npm run test:browser
+```
+
+Per collaudare il service worker usa la build con `npm run preview`. La shell è navigabile offline dopo il primo caricamento. La conferma di prenotazione e l’iscrizione alla lista d’attesa richiedono connettività, anche se in questo sprint i dati rimangono nel browser.
