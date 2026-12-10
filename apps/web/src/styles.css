@@ -273,3 +273,33 @@ label:has(:disabled) .radio-mark { border: 0; }
   .student-body { padding-inline: 32px; }
   .next-card { padding: 24px; }
 }
+
+.day-picker { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: calc((100% - 20px) / 5); overflow-x: auto; padding: 3px; margin: -3px; scroll-snap-type: x proximity; }
+.day-picker label { scroll-snap-align: start; }
+.greeting h1 { max-width: calc(100% - 30px); overflow-wrap: anywhere; }
+.admin { padding: 24px var(--gutter) 40px; }
+.admin-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.admin-header .action { width: auto; }
+.admin-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 20px 0; }
+.admin-stats div { padding: 12px; border-radius: 12px; background: var(--forest); color: var(--ivory); }
+.admin-stats dt { font-size: .79rem; }
+.admin-stats dd { margin: 4px 0 0; font: 900 2rem/.95 var(--display); color: var(--tennis); }
+.admin-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.admin-nav button { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; background: var(--ivory); color: var(--forest); font-weight: 800; }
+.admin-nav button[aria-pressed=true] { background: var(--tennis); text-decoration: underline; text-underline-offset: 3px; }
+.admin-calendar, .admin-form, .admin-fields { display: grid; gap: 12px; align-items: start; }
+.admin-calendar { gap: 16px; }
+.admin-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin label { font-size: .88rem; font-weight: 700; }
+.admin label > :is(select, input:not([type=checkbox])) { width: 100%; min-width: 0; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--ivory); color: var(--ink); display: block; padding: 5px 8px; margin-top: 4px; }
+.admin-form p { margin: 0; }
+.admin-wide { max-width: 630px; }
+.admin-agenda { list-style: none; padding: 0; margin: 0; }
+.admin-agenda li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); font-size: .86rem; }
+.admin-agenda span { display: block; }
+.admin-row-actions { display: grid; flex-shrink: 0; }
+.admin-period { margin-top: 12px; }
+@media (min-width: 760px) {
+  .admin-calendar { grid-template-columns: 1.15fr 1fr; }
+  .admin-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

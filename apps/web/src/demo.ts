@@ -18,8 +18,29 @@ export const students = [
 
 export type Student = typeof students[number]['id']
 export type Slot = { id: string; date: string; time: string }
-export type Booking = { slot: string; student: Student; credits: number }
-export type Demo = { version: 1; bookings: Booking[]; waitlist: string[] }
+export type Booking = { slot: string; student: Student; credits: number; price?: number }
+export type CalendarEntry = { slot: string; kind: 'open' | 'club' | 'personal'; until?: string; skipped?: string[] }
+export type AdminState = {
+  calendar: CalendarEntry[]
+  hidden: string[]
+  weather: Booking[]
+  names: Partial<Record<Student, string>>
+  lesson: number
+  pack: number
+  gift: number
+  packVisible: boolean
+  giftVisible: boolean
+}
+export type Demo = { version: 1; bookings: Booking[]; waitlist: string[]; admin?: AdminState }
+
+export function adminState(demo: Demo): AdminState {
+  return demo.admin ?? { calendar: [], hidden: [], weather: [], names: {}, lesson: lessonPrice,
+    pack: 15500, gift: lessonPrice, packVisible: true, giftVisible: true }
+}
+
+export function demoStudents(demo: Demo) {
+  return students.map(({ id, name }) => ({ id, name: adminState(demo).names[id] ?? name }))
+}
 
 const times = ['09:00', '10:00', '11:30', '15:00', '17:00']
 export const slots: Slot[] = days.slice(0, 4).flatMap(({ date }, index) =>
@@ -38,8 +59,47 @@ export function balance(demo: Demo) {
   return 180 - demo.bookings.reduce((sum, booking) => sum + booking.credits, 0)
 }
 
-export function reserve(demo: Demo, slot: string, student: Student, method: 'credits' | 'payment'): { error: string } | { demo: Demo } {
-  if (!slots.some((candidate) => candidate.id === slot) || demo.bookings.some((booking) => booking.slot === slot)) {
+export function slotFromId(id: string): Slot {
+  return { id, date: id.slice(0, 10), time: id.slice(11) }
+}
+
+export function overlaps(first: string, second: string) {
+  if (first.slice(0, 10) !== second.slice(0, 10)) return false
+  const toMinutes = (id: string) => Number(id.slice(11, 13)) * 60 + Number(id.slice(14, 16))
+  return Math.abs(toMinutes(first) - toMinutes(second)) < duration
+}
+
+export function occurrences(entry: CalendarEntry) {
+  const values = []
+  const current = new Date(entry.slot + ':00Z')
+  const end = entry.until ?? entry.slot.slice(0, 10)
+  while (Number.isFinite(current.getTime()) && values.length < 14) {
+    const id = current.toISOString().slice(0, 16)
+    if (id.slice(0, 10) > end) break
+    if (!entry.skipped?.includes(id)) values.push(id)
+    current.setUTCDate(current.getUTCDate() + 7)
+  }
+  return values
+}
+
+export function publishedSlots(demo: Demo) {
+  const { calendar, hidden, weather } = adminState(demo)
+  const blocked = [...calendar.filter(({ kind }) => kind !== 'open').flatMap(occurrences), ...weather.map(({ slot }) => slot)]
+  const ids = [...slots.map(({ id }) => id), ...calendar.filter(({ kind }) => kind === 'open').flatMap(occurrences)]
+  return [...new Set(ids)].sort().filter((id) => !hidden.includes(id) && !blocked.some((block) => overlaps(block, id))).map(slotFromId)
+}
+
+export function bookingDays(demo: Demo) {
+  const formatter = new Intl.DateTimeFormat('it-IT', { weekday: 'short', timeZone: 'Europe/Rome' })
+  return [...new Set([...days.map(({ date }) => date), ...publishedSlots(demo).map(({ date }) => date)])].sort()
+    .map((date) => {
+      const short = formatter.format(new Date(date + 'T12:00:00Z')).replace('.', '')
+      return { date, short: short[0].toUpperCase() + short.slice(1), number: Number(date.slice(-2)) }
+    })
+}
+
+export function reserve(demo: Demo, slot: string, student: Student, method: 'credits' | 'payment', expectedPrice?: number): { error: string } | { demo: Demo } {
+  if (!publishedSlots(demo).some((candidate) => candidate.id === slot) || demo.bookings.some((booking) => overlaps(booking.slot, slot))) {
     return { error: 'Slot non più disponibile. Scegli un altro orario.' }
   }
   if (!students.some((candidate) => candidate.id === student)) {
@@ -48,9 +108,12 @@ export function reserve(demo: Demo, slot: string, student: Student, method: 'cre
   if (method === 'credits' && balance(demo) < duration) {
     return { error: 'Le ore residue sono insufficienti. Puoi simulare il pagamento.' }
   }
-  return {
-    demo: { ...demo, bookings: [...demo.bookings, { slot, student, credits: method === 'credits' ? duration : 0 }] },
+  const price = adminState(demo).lesson
+  if (method === 'payment' && expectedPrice !== undefined && expectedPrice !== price) {
+    return { error: 'La tariffa è cambiata. Controlla il totale e conferma di nuovo.' }
   }
+  const booking: Booking = method === 'credits' ? { slot, student, credits: duration } : { slot, student, credits: 0, price }
+  return { demo: { ...demo, bookings: [...demo.bookings, booking] } }
 }
 
 const storageKey = 'tennis-demo-v1'
@@ -79,7 +142,10 @@ export const dateLabel = (date: string) => new Intl.DateTimeFormat('it-IT', {
 }).format(new Date(date + 'T12:00:00Z'))
 
 export function downloadCalendar(slot: Slot) {
-  const start = new Date(slot.id + ':00+01:00')
+  const local = new Date(slot.id + ':00Z')
+  const offset = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Rome', timeZoneName: 'shortOffset' })
+    .formatToParts(new Date(slot.date + 'T12:00:00Z')).find(({ type }) => type === 'timeZoneName')?.value
+  const start = new Date(local.getTime() - Number(offset?.slice(3) ?? 1) * 3_600_000)
   const end = new Date(start.getTime() + duration * 60_000)
   const icsTime = (date: Date) => date.toISOString().replace(/[-:]|\.\d{3}/g, '')
   const content = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ci vediamo in campo//Demo//IT',

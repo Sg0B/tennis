@@ -48,3 +48,7 @@ npm run test:browser
 ```
 
 Per collaudare il service worker usa la build con `npm run preview`. La shell è navigabile offline dopo il primo caricamento. La conferma di prenotazione e l’iscrizione alla lista d’attesa richiedono connettività, anche se in questo sprint i dati rimangono nel browser.
+
+## Sprint 02 · Area insegnante demo
+
+Apri `/admin` per provare agenda, formule, profili e maltempo. Le modifiche si riflettono nell’area allievo dello stesso browser. Vedi [la guida dello Sprint 02](docs/sprint-02.md) per i limiti e i passaggi di build statica.

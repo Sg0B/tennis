@@ -7,8 +7,9 @@ import '@fontsource/manrope/latin-400.css'
 import '@fontsource/manrope/latin-500.css'
 import '@fontsource/manrope/latin-700.css'
 import '@fontsource/manrope/latin-800.css'
+import { Admin } from './admin'
 import { CourtPrint, Icon, type SymbolName } from './art'
-import { balance, breakSlot, capacity, dateLabel, days, downloadCalendar, duration, euro, initialDemo, lessonPrice, readDemo, reserve, slots, students, updateDemo, venue, type Demo, type Student } from './demo'
+import { adminState, balance, bookingDays, breakSlot, capacity, dateLabel, days, demoStudents, downloadCalendar, duration, euro, initialDemo, overlaps, publishedSlots, readDemo, reserve, slotFromId, updateDemo, venue, type Demo, type Student } from './demo'
 import './styles.css'
 
 const genericError = 'Non siamo riusciti a completare l’operazione. Riprova.'
@@ -33,7 +34,8 @@ const shortcuts = [
   { to: '/come-funziona', icon: 'calendar', label: 'Come funziona' },
 ] as const
 
-function PublicHome() {
+function PublicHome({ demo }: { demo: Demo }) {
+  const links = shortcuts.filter(({ to }) => to !== '/gift-card' || adminState(demo).giftVisible)
   const [menu, setMenu] = useState(false)
   return <>
     <header className="top public-top">
@@ -41,7 +43,7 @@ function PublicHome() {
       <button className="icon-button" aria-label="Menu" aria-expanded={menu} aria-controls="public-menu" onClick={() => setMenu(!menu)}><Icon name="menu"/></button>
       <nav className="popup" id="public-menu" aria-label="Menu pubblico" hidden={!menu}>
         <Link to="/allievo">Area allievo demo</Link>
-        {shortcuts.map(({ to, label }) => <Link key={to} to={to}>{label}</Link>)}
+        {links.map(({ to, label }) => <Link key={to} to={to}>{label}</Link>)}
         <Link to="/contatti">Contatti</Link>
       </nav>
     </header>
@@ -55,12 +57,12 @@ function PublicHome() {
         <CourtPrint/>
       </div>
       <nav className="shortcuts" aria-label="Scopri il tennis">
-        {shortcuts.map(({ to, icon, label }) => <Link key={to} to={to}><Icon name={icon}/><span>{label}</span></Link>)}
+        {links.map(({ to, icon, label }) => <Link key={to} to={to}><Icon name={icon}/><span>{label}</span></Link>)}
       </nav>
       <div className="public-sections">
         <section><h2>Ogni giocatore ha la sua partita.</h2><p>Che sia il tuo primo colpo o il prossimo passo del tuo percorso, costruiamo insieme un allenamento adatto a te.</p><Action to="/lezioni" variant="outline">Scopri le lezioni</Action></section>
         <section><h2>Più tennis. Meno pensieri.</h2><p>Scegli una lezione, un pacchetto di ore o un abbonamento, quando disponibile. Organizza il tuo tempo direttamente online.</p><Action to="/crediti" variant="outline">Scopri le formule</Action></section>
-        <section><h2>Regala un’ora in campo.</h2><p>Un’esperienza da vivere, un nuovo sport da scoprire.</p><Action to="/gift-card" variant="outline">Scopri le gift card</Action></section>
+        {adminState(demo).giftVisible && <section><h2>Regala un’ora in campo.</h2><p>Un’esperienza da vivere, un nuovo sport da scoprire.</p><Action to="/gift-card" variant="outline">Scopri le gift card</Action></section>}
       </div>
     </main>
     <footer><strong>A presto, in campo.</strong><Link to="/contatti">Contatti</Link><Link to="/privacy">Privacy</Link><Link to="/condizioni">Condizioni</Link><Link to="/allievo">Area allievo demo</Link></footer>
@@ -92,9 +94,11 @@ function CreditCard({ demo }: { demo: Demo }) {
 
 function StudentHome({ demo }: { demo: Demo }) {
   const next = [...demo.bookings].sort((a, b) => a.slot.localeCompare(b.slot))[0]
-  const slot = slots.find(({ id }) => id === next?.slot)
-  const day = days.find(({ date }) => date === slot?.date)
-  const promoFree = !demo.bookings.some(({ slot }) => slot === breakSlot.id)
+  const slot = next ? slotFromId(next.slot) : undefined
+  const day = bookingDays(demo).find(({ date }) => date === slot?.date)
+  const name = demoStudents(demo)[0].name
+  const promoFree = publishedSlots(demo).some(({ id }) => id === breakSlot.id)
+    && !demo.bookings.some(({ slot }) => overlaps(slot, breakSlot.id))
   return <>
     <header className="top student-top">
       <Link to="/" aria-label="Sito pubblico"><Logo/></Link>
@@ -104,7 +108,7 @@ function StudentHome({ demo }: { demo: Demo }) {
       </div>
     </header>
     <main id="contenuto" className="student-body">
-      <div className="greeting"><p className="eyebrow">Giovedì 10 dicembre <span className="demo-label">· Demo</span></p><h1>Ciao, Marco.<i className="rays" aria-hidden="true"/></h1><p>Pronto a giocare?</p></div>
+      <div className="greeting"><p className="eyebrow">Giovedì 10 dicembre <span className="demo-label">· Demo</span></p><h1>Ciao, {name}.<i className="rays" aria-hidden="true"/></h1><p>Pronto a giocare?</p></div>
       <div className="student-grid">
         {slot && day ? <Link to={'/lezione/' + slot.id} className="next-card">
           <span className="eyebrow">Prossima lezione</span><Icon name="arrow" className="next-arrow"/>
@@ -150,12 +154,16 @@ function BookingLoader() {
 
 function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: Demo) => void; online: boolean }) {
   const [query, setQuery] = useSearchParams()
+  const dates = bookingDays(demo)
+  const slots = publishedSlots(demo)
+  const students = demoStudents(demo)
+  const price = adminState(demo).lesson
   const navigate = useNavigate()
-  const day = days.find(({ date }) => date === query.get('giorno'))
-    ?? days.find(({ date }) => date === slots.find(({ id }) => id === query.get('slot'))?.date)
+  const day = dates.find(({ date }) => date === query.get('giorno'))
+    ?? dates.find(({ date }) => date === slots.find(({ id }) => id === query.get('slot'))?.date)
     ?? days[1]
   const selected = slots.find(({ id, date }) => id === query.get('slot') && date === day.date)
-  const valid = selected && !demo.bookings.some(({ slot }) => slot === selected.id)
+  const valid = selected && !demo.bookings.some(({ slot }) => overlaps(slot, selected.id))
   const selectionError = query.has('slot') && !valid
   const [student, setStudent] = useState<Student>('marco')
   const [showFamily, setShowFamily] = useState(false)
@@ -164,7 +172,7 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
   const processing = useRef(false)
   const method = balance(demo) >= duration ? 'credits' : 'payment'
   const daySlots = slots.filter(({ date }) => date === day.date)
-  const available = daySlots.some(({ id }) => !demo.bookings.some(({ slot }) => slot === id))
+  const available = daySlots.some(({ id }) => !demo.bookings.some(({ slot }) => overlaps(slot, id)))
 
   function pick(date: string, slot?: string) {
     setError('')
@@ -180,7 +188,7 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
     try {
       const next = await updateDemo((current) => {
         if (!navigator.onLine) throw new Error(offlineMessage)
-        const result = reserve(current, selected.id, student, method)
+        const result = reserve(current, selected.id, student, method, price)
         if ('error' in result) throw new Error(result.error)
         return result.demo
       })
@@ -205,14 +213,14 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
     </header>
     <form className="booking-form" onSubmit={submit}>
       <fieldset><legend>Scegli il giorno</legend><div className="day-picker">
-        {days.map((item) => <label key={item.date} className={item.date === day.date ? 'selected' : ''}>
+        {dates.map((item) => <label key={item.date} className={item.date === day.date ? 'selected' : ''}>
           <input type="radio" name="giorno" checked={item.date === day.date} onChange={() => pick(item.date)} aria-label={dateLabel(item.date)}/>
           <span aria-hidden="true">{item.short}</span><strong aria-hidden="true">{item.number}</strong>
         </label>)}
       </div></fieldset>
       <fieldset><legend>Orari disponibili</legend>
         {daySlots.length ? <div className="slot-picker">{daySlots.map((slot) => {
-          const busy = demo.bookings.some((booking) => booking.slot === slot.id)
+          const busy = demo.bookings.some((booking) => overlaps(booking.slot, slot.id))
           const checked = !busy && selected?.id === slot.id
           return <label key={slot.id} className={checked ? 'selected' : ''}>
             <input type="radio" name="orario" checked={checked} disabled={busy} onChange={() => pick(day.date, slot.id)}/>
@@ -222,7 +230,7 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
         {!available && <Action to={'/lista-attesa?giorno=' + day.date} variant="outline" icon="wait">Iscriviti alla lista d’attesa</Action>}
       </fieldset>
       <div className="booking-summary">
-        <p><Icon name={method === 'credits' ? 'ball' : 'pay'}/>{method === 'credits' ? `Utilizzerai 1 delle tue ${balance(demo) / 60} ore residue.` : `Totale demo ${euro(lessonPrice)}. Nessun addebito reale.`}</p>
+        <p><Icon name={method === 'credits' ? 'ball' : 'pay'}/>{method === 'credits' ? `Utilizzerai 1 delle tue ${balance(demo) / 60} ore residue.` : `Totale demo ${euro(price)}. Nessun addebito reale.`}</p>
         <button className="text-button" type="button" aria-expanded={showFamily} aria-controls="booking-family" onClick={() => setShowFamily(!showFamily)}>
           Allievo: {students.find(({ id }) => id === student)?.name} · Cambia
         </button>
@@ -244,13 +252,19 @@ function BookingPage({ demo, setDemo, online }: { demo: Demo; setDemo: (value: D
 function LessonPage({ demo, confirmation = false }: { demo: Demo; confirmation?: boolean }) {
   const { id } = useParams()
   const booking = demo.bookings.find(({ slot }) => slot === id)
-  const slot = slots.find((item) => item.id === id)
+  const cancelled = adminState(demo).weather.find(({ slot }) => slot === id)
+  const slot = id && (booking || cancelled) ? slotFromId(id) : undefined
+  if (cancelled && slot) return <Page title="Rain delay." icon="rain">
+    <p>La lezione di {dateLabel(slot.date)} alle {slot.time} è stata annullata per maltempo.</p>
+    {cancelled.credits > 0 && <p>Le ore sono state restituite al portafoglio famiglia.</p>}
+    <Action to="/prenota">Vedi gli orari disponibili</Action>
+  </Page>
   if (!booking || !slot) return <Page title="Lezione non disponibile"><Action to="/prenota">Vedi gli orari</Action></Page>
   return <Page title={confirmation ? 'Game, Set, Match!' : 'Dettagli appuntamento'} icon={confirmation ? 'check' : 'court'}>
     {confirmation && <p>La tua lezione è confermata.</p>}
     <section className="panel lesson-panel">
       <h2>{dateLabel(slot.date)}</h2><strong className="digits">{slot.time}</strong>
-      <p>{venue} · {duration} min<br/>{students.find(({ id }) => id === booking.student)?.name} · Lezione demo</p>
+      <p>{venue} · {duration} min<br/>{demoStudents(demo).find(({ id }) => id === booking.student)?.name} · Lezione demo</p>
       <button className="action outline" onClick={() => downloadCalendar(slot)}><Icon name="calendar"/><span>Aggiungi al calendario</span></button>
     </section>
     <Action to="/allievo" variant="lime">Torna alla home</Action>
@@ -258,12 +272,13 @@ function LessonPage({ demo, confirmation = false }: { demo: Demo; confirmation?:
 }
 
 function Credits({ demo }: { demo: Demo }) {
+  const admin = adminState(demo)
   return <Page title="Crediti e formule" icon="tube">
     <p>Portafoglio condiviso della famiglia demo.</p>
     <section className="panel"><h2>Il tuo pacchetto</h2><strong className="digits">{balance(demo) / 60} / 5</strong><p>Ore disponibili</p></section>
-    <section className="panel"><h2>Lezione singola</h2><p>60 min · {euro(lessonPrice)} · Tariffa demo</p><Action to="/prenota">Vedi gli orari</Action></section>
-    <section className="panel"><h2>Pacchetto da 5 ore</h2><p>Formula dimostrativa. Gli acquisti di pacchetti saranno disponibili in una fase successiva.</p></section>
-    <Action to="/gift-card" icon="gift" variant="outline">Scopri le gift card</Action>
+    <section className="panel"><h2>Lezione singola</h2><p>60 min · {euro(admin.lesson)} · Tariffa demo</p><Action to="/prenota">Vedi gli orari</Action></section>
+    {admin.packVisible && <section className="panel"><h2>Pacchetto da 5 ore</h2><p>{euro(admin.pack)} · Formula dimostrativa. Gli acquisti di pacchetti saranno disponibili in una fase successiva.</p></section>}
+    {admin.giftVisible && <Action to="/gift-card" icon="gift" variant="outline">Scopri le gift card</Action>}
   </Page>
 }
 
@@ -275,8 +290,11 @@ function Score({ demo }: { demo: Demo }) {
     <div className="scoreboard"><div><strong>{history.length}</strong>Lezioni svolte</div><div><strong>{history.length}</strong>Ore in campo</div></div>
     <section className="panel"><h2>In programma</h2>
       {demo.bookings.length ? <ul className="lesson-list">{[...demo.bookings].sort((a, b) => a.slot.localeCompare(b.slot)).map(({ slot, student }) =>
-        <li key={slot}><Link to={'/lezione/' + slot}>{dateLabel(slot.slice(0, 10))} · {slot.slice(11)} · {students.find(({ id }) => id === student)?.name}</Link></li>)}</ul> : <p>Nessuna lezione in programma.</p>}
+        <li key={slot}><Link to={'/lezione/' + slot}>{dateLabel(slot.slice(0, 10))} · {slot.slice(11)} · {demoStudents(demo).find(({ id }) => id === student)?.name}</Link></li>)}</ul> : <p>Nessuna lezione in programma.</p>}
     </section>
+    {adminState(demo).weather.length > 0 && <section className="panel"><h2>Annullate per maltempo</h2><ul className="lesson-list">
+      {adminState(demo).weather.map(({ slot }) => <li key={slot}><Link to={'/lezione/' + slot}>{dateLabel(slot.slice(0, 10))} · {slot.slice(11)} · Rain delay</Link></li>)}
+    </ul></section>}
     <section className="panel"><h2>Storico</h2><ul className="lesson-list">{history.map(({ date, time }) => <li key={date}>{dateLabel(date)} · {time} · 60 min</li>)}</ul></section>
   </Page>
 }
@@ -285,8 +303,9 @@ function Assistant({ demo }: { demo: Demo }) {
   const [choice, setChoice] = useState('')
   const answer = useRef<HTMLElement>(null)
   useEffect(() => { if (choice) answer.current?.focus() }, [choice])
-  const firstFree = slots.find(({ id }) => !demo.bookings.some(({ slot }) => slot === id))
-  const weekend = slots.find(({ id, date }) => (date === days[1].date || date === days[2].date) && !demo.bookings.some(({ slot }) => slot === id))
+  const slots = publishedSlots(demo)
+  const firstFree = slots.find(({ id }) => !demo.bookings.some(({ slot }) => overlaps(slot, id)))
+  const weekend = slots.find(({ id, date }) => [0, 6].includes(new Date(date + 'T12:00:00Z').getUTCDay()) && !demo.bookings.some(({ slot }) => overlaps(slot, id)))
   const next = [...demo.bookings].sort((a, b) => a.slot.localeCompare(b.slot))[0]
   const actions = [
     { label: 'Vorrei prenotare una lezione', to: '/prenota' },
@@ -301,7 +320,7 @@ function Assistant({ demo }: { demo: Demo }) {
   ]
   const detail = actions.find(({ label }) => label === choice)
   return <Page title="A bordo campo." icon="mascot">
-    <p>Ciao, Marco! Come posso aiutarti?</p>
+    <p>Ciao, {demoStudents(demo)[0].name}! Come posso aiutarti?</p>
     {detail ? <section className="panel" tabIndex={-1} ref={answer}><h2>{detail.label}</h2><p>{detail.info}</p>
       <Action to={detail.to}>Continua</Action><button className="text-button" onClick={() => setChoice('')}>Torna al menu</button></section>
       : <><p>Scegli una delle opzioni per continuare.</p><div className="menu-list">
@@ -312,7 +331,7 @@ function Assistant({ demo }: { demo: Demo }) {
   </Page>
 }
 
-function Family({ setDemo }: { setDemo: (value: Demo) => void }) {
+function Family({ demo, setDemo }: { demo: Demo; setDemo: (value: Demo) => void }) {
   const [ask, setAsk] = useState(false)
   const [message, setMessage] = useState('')
   async function reset() {
@@ -325,8 +344,8 @@ function Family({ setDemo }: { setDemo: (value: Demo) => void }) {
     }
   }
   return <Page title="Profilo e famiglia" icon="family">
-    <section className="panel"><h2>Famiglia demo</h2><ul className="lesson-list"><li>Marco · Titolare</li><li>Giulia · Familiare</li></ul><p>Le ore sono condivise. Scegli per chi prenoti nella schermata di prenotazione.</p></section>
-    {ask ? <section className="panel"><h2>Ripristinare la demo?</h2><p>Le prenotazioni e le iscrizioni simulate verranno cancellate.</p>
+    <section className="panel"><h2>Famiglia demo</h2><ul className="lesson-list">{demoStudents(demo).map(({ id, name }) => <li key={id}>{name} · {id === 'marco' ? 'Titolare' : 'Familiare'}</li>)}</ul><p>Le ore sono condivise. Scegli per chi prenoti nella schermata di prenotazione.</p></section>
+    {ask ? <section className="panel"><h2>Ripristinare la demo?</h2><p>Prenotazioni, iscrizioni e impostazioni amministrative verranno ripristinate ai valori iniziali.</p>
       <button className="action" onClick={reset}><span>Conferma reset demo</span></button>
       <button className="text-button" onClick={() => setAsk(false)}>Annulla</button></section>
       : <button className="action outline" onClick={() => setAsk(true)}><span>Reset demo</span></button>}
@@ -336,7 +355,8 @@ function Family({ setDemo }: { setDemo: (value: Demo) => void }) {
 
 function Waitlist({ demo, setDemo, online }: { demo: Demo; setDemo: (value: Demo) => void; online: boolean }) {
   const [query] = useSearchParams()
-  const [date, setDate] = useState(days.find((day) => day.date === query.get('giorno'))?.date ?? days[4].date)
+  const dates = bookingDays(demo)
+  const [date, setDate] = useState(dates.find((day) => day.date === query.get('giorno'))?.date ?? days[4].date)
   const [period, setPeriod] = useState('Qualsiasi orario')
   const [error, setError] = useState('')
   const key = date + '|' + period
@@ -354,9 +374,9 @@ function Waitlist({ demo, setDemo, online }: { demo: Demo; setDemo: (value: Demo
     <p>Indica quando vorresti giocare. L’iscrizione demo non riserva una lezione.</p>
     <form className="panel menu-list" onSubmit={enroll}>
       <label>Giorno<select value={date} onChange={(event) => {
-        const day = days.find(({ date }) => date === event.target.value)
+        const day = dates.find(({ date }) => date === event.target.value)
         if (day) setDate(day.date)
-      }}>{days.map(({ date }) => <option key={date} value={date}>{dateLabel(date)}</option>)}</select></label>
+      }}>{dates.map(({ date }) => <option key={date} value={date}>{dateLabel(date)}</option>)}</select></label>
       <label>Fascia oraria<select value={period} onChange={(event) => setPeriod(event.target.value)}><option>Qualsiasi orario</option><option>Mattina</option><option>Pomeriggio</option></select></label>
       <button className="action" disabled={!online || demo.waitlist.includes(key)}><span>Iscriviti alla lista d’attesa</span></button>
       {demo.waitlist.includes(key) && <p role="status">Iscrizione demo registrata.</p>}
@@ -366,10 +386,12 @@ function Waitlist({ demo, setDemo, online }: { demo: Demo; setDemo: (value: Demo
   </Page>
 }
 
-function Gift() {
+function Gift({ demo }: { demo: Demo }) {
+  const admin = adminState(demo)
+  if (!admin.giftVisible) return <Page title="Gift card non disponibile" back="/"><Action to="/">Torna al sito</Action></Page>
   return <Page title="Regala un’ora in campo." icon="gift" back="/">
     <p>Un’esperienza da vivere, un nuovo sport da scoprire.</p>
-    <section className="panel"><h2>Gift card · 1 ora</h2><p>{euro(lessonPrice)} · Valore dimostrativo</p><p>In questa anteprima puoi vedere la formula regalo. Acquisto e riscatto saranno disponibili in una fase successiva.</p></section>
+    <section className="panel"><h2>Gift card · 1 ora</h2><p>{euro(admin.gift)} · Valore dimostrativo</p><p>In questa anteprima puoi vedere la formula regalo. Acquisto e riscatto saranno disponibili in una fase successiva.</p></section>
     <Action to="/">Torna al sito</Action>
   </Page>
 }
@@ -403,7 +425,8 @@ function App() {
   return <div className={`shell ${pathname === '/' ? 'public-shell' : ''} ${supplementalNav ? 'has-bottom' : ''}`}>
     <a className="skip" href="#contenuto">Vai al contenuto</a>
     <Routes>
-      <Route path="/" element={<PublicHome/>}/>
+      <Route path="/" element={<PublicHome demo={demo}/>}/>
+      <Route path="/admin" element={<Admin demo={demo} setDemo={setDemo}/>}/>
       <Route path="/allievo" element={<StudentHome demo={demo}/>}/>
       <Route path="/prenota" element={<BookingPage demo={demo} setDemo={setDemo} online={online}/>}/>
       <Route path="/lezione/:id" element={<LessonPage demo={demo}/>}/>
@@ -411,8 +434,8 @@ function App() {
       <Route path="/crediti" element={<Credits demo={demo}/>}/>
       <Route path="/score" element={<Score demo={demo}/>}/>
       <Route path="/a-bordo-campo" element={<Assistant demo={demo}/>}/>
-      <Route path="/famiglia" element={<Family setDemo={setDemo}/>}/>
-      <Route path="/gift-card" element={<Gift/>}/>
+      <Route path="/famiglia" element={<Family demo={demo} setDemo={setDemo}/>}/>
+      <Route path="/gift-card" element={<Gift demo={demo}/>}/>
       <Route path="/lista-attesa" element={<Waitlist demo={demo} setDemo={setDemo} online={online}/>}/>
       <Route path="/notifiche" element={<Page title="Notifiche" icon="bell"><section className="panel"><h2>Nessuna nuova notifica.</h2><p>Consulta l’avviso dimostrativo per il maltempo.</p><Action to="/maltempo" icon="rain" variant="outline">Rain delay</Action></section></Page>}/>
       <Route path="/maltempo" element={<Page title="Rain delay." icon="rain"><p>Scenario dimostrativo.</p><p>La lezione è stata sospesa o annullata. Consulta i dettagli per sapere come recuperarla.</p><Action to="/contatti" variant="outline">Contatti</Action></Page>}/>
